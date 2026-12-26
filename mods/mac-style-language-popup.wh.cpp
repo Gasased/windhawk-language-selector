@@ -109,7 +109,7 @@ All settings, with animated examples:
   $description: A quicker tap shows the panel when you let go. Lower = earlier, but shortcuts like Shift+Alt+F can flash it briefly
 - hideDelay: 300
   $name: Time visible after the keys are released (ms)
-  $description: Hovering the panel keeps it open
+  $description: Hovering the panel keeps it open, if the mouse doesn't pass through it (see below)
 - hideOnTyping: true
   $name: Hide as soon as you start typing
 - animation: slide
@@ -165,8 +165,12 @@ All settings, with animated examples:
   $description: "#RRGGBB, empty = Windows accent color"
 - fontFamily: Segoe UI Variable Text
   $name: Font
+- clickThrough: true
+  $name: Let the mouse pass through the panel
+  $description: Clicks land on whatever is under the panel. Turn off to keep the panel open by hovering it, or to click a language
 - clickToSwitch: false
   $name: Click a language to switch to it
+  $description: Works only when the mouse doesn't pass through the panel (option above)
 */
 // ==/WindhawkModSettings==
 
@@ -214,7 +218,7 @@ struct {
     float pad, padX, padY, gap, itemGap;  // spacing, DIPs
     Theme theme;
     std::wstring accent, font;
-    bool clickToSwitch;
+    bool clickThrough, clickToSwitch;
 } g_s;
 
 static std::wstring StrSetting(PCWSTR name) {
@@ -276,6 +280,7 @@ static void LoadSettings() {
     g_s.accent = StrSetting(L"accentColor");
     g_s.font = StrSetting(L"fontFamily");
     if (g_s.font.empty()) g_s.font = L"Segoe UI Variable Text";
+    g_s.clickThrough = Wh_GetIntSetting(L"clickThrough");
     g_s.clickToSwitch = Wh_GetIntSetting(L"clickToSwitch");
 }
 
@@ -381,7 +386,7 @@ static LangItem MakeItem(HKL hkl) {
 
 static IUIAutomation* g_uia;
 
-// Popup thread only. Also called on settings reload, so turning the setting on works without a restart.
+// Caret thread only, before every lookup, so turning the setting on works without a restart.
 static void EnsureUIA() {
     if (!g_s.useUIA || g_uia) return;
     // bounded, so an app (or explorer itself) that doesn't answer can't hang this thread
@@ -458,6 +463,8 @@ static bool CaretFromUIA(RECT* out) {
 }
 
 static bool CaretFromMSAA(HWND focus, RECT* out) {
+    DWORD_PTR r;  // MSAA calls have no timeout of their own: skip an app that isn't answering messages
+    if (!SendMessageTimeoutW(focus, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &r)) return false;
     IAccessible* acc = nullptr;
     if (FAILED(AccessibleObjectFromWindow(focus, OBJID_CARET, IID_PPV_ARGS(&acc))) || !acc) return false;
     VARIANT self;
@@ -468,6 +475,43 @@ static bool CaretFromMSAA(HWND focus, RECT* out) {
     if (ok) *out = {x, y, x + max(w, 1L), y + h};
     acc->Release();
     return ok;
+}
+
+// MSAA and UIA can be slow or stuck when the app is, and UIA must not be called from a thread that owns
+// windows. So they run on their own MTA thread, and the popup thread waits for the answer only so long.
+static HANDLE g_caretThread, g_caretWake;
+static HANDLE g_caretIdle;  // manual reset, set = no lookup running, the result below is complete
+static std::atomic<bool> g_caretQuit;
+static HWND g_caretFocus;
+static RECT g_caretRect;
+static bool g_caretOk;
+
+static DWORD WINAPI CaretThread(void*) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    EnsureUIA();
+    while (WaitForSingleObject(g_caretWake, INFINITE) == WAIT_OBJECT_0 && !g_caretQuit) {
+        EnsureUIA();
+        g_caretOk = (g_caretFocus && CaretFromMSAA(g_caretFocus, &g_caretRect)) ||
+                    (g_s.useUIA && CaretFromUIA(&g_caretRect));
+        SetEvent(g_caretIdle);
+    }
+    if (g_uia) g_uia->Release(), g_uia = nullptr;
+    CoUninitialize();
+    return 0;
+}
+
+static bool CaretFromAccessibility(HWND focus, RECT* out) {
+    if (WaitForSingleObject(g_caretIdle, 0) != WAIT_OBJECT_0) return false;  // still stuck in the previous lookup
+    ResetEvent(g_caretIdle);
+    g_caretFocus = focus;
+    SetEvent(g_caretWake);
+    if (WaitForSingleObject(g_caretIdle, 1000) != WAIT_OBJECT_0) {
+        Wh_Log(L"caret lookup timed out");
+        return false;
+    }
+    if (g_caretOk) *out = g_caretRect;
+    return g_caretOk;
 }
 
 // Client rect in the window's own DPI space -> physical screen pixels.
@@ -572,8 +616,7 @@ static bool FindCaret(RECT* out) {
     if (CaretFromWin32(gti, out)) return true;
     if (CaretFromImeProp(gti.hwndFocus, out)) return true;
     if (g_s.rememberCaret && RememberedCaret(fg, out)) return true;  // ahead of the accessibility guesses
-    if (gti.hwndFocus && CaretFromMSAA(gti.hwndFocus, out)) return true;
-    return g_s.useUIA && CaretFromUIA(out);
+    return CaretFromAccessibility(gti.hwndFocus, out);
 }
 
 // ---------------------------------------------------------------- popup
@@ -595,7 +638,7 @@ static HBITMAP g_dib;
 static SIZE g_dibSize;
 
 static std::deque<LangItem> g_cache;  // per-HKL info, rebuilt on settings change; push_back keeps pointers valid
-static std::vector<LangItem*> g_items;  // what the popup currently shows
+static std::vector<LangItem> g_items;  // what the popup currently shows (copies: the cache can be cleared meanwhile)
 static HKL g_current;
 static State g_state = State::Hidden;
 static double g_animStart;  // NowMs()
@@ -606,8 +649,10 @@ static float g_W, g_H, g_rowH, g_abbrCol, g_codeCol;  // panel size in DIPs
 
 // last observed input state
 static HWND g_lastFg;
-static HKL g_lastHkl;
-static ULONGLONG g_fgChangedAt;
+static DWORD g_lastTid;  // thread with the keyboard focus
+static HKL g_lastHkl;    // its layout = what typing produces right now
+static std::unordered_map<DWORD, HKL> g_threadHkl;  // last layout seen per focused thread
+static ULONGLONG g_fgChangedAt, g_tidChangedAt;
 
 constexpr float LINE1 = 20, LINE2 = 16, LINE_GAP = 2;  // text line heights (name, layout), DIPs
 
@@ -682,10 +727,10 @@ static LangItem* CachedItem(HKL hkl) {
     return &g_cache.back();
 }
 
-static float ItemWidth(const LangItem* it) {
+static float ItemWidth(const LangItem& it) {
     if (g_s.codesOnly) return g_s.padX * 2 + g_codeCol;  // equal cells, whatever the code
     bool text = g_s.showName || g_s.showLayout;
-    return g_s.padX * 2 + (g_s.showAbbr ? g_abbrCol + (text ? g_s.gap : 0) : 0) + it->textW;
+    return g_s.padX * 2 + (g_s.showAbbr ? g_abbrCol + (text ? g_s.gap : 0) : 0) + it.textW;
 }
 
 static void EnsureFormats() {
@@ -712,23 +757,23 @@ static void BuildItems() {
     g_items.clear();
     EnsureFormats();
     if (g_s.onlyNew) {
-        g_items.push_back(CachedItem(g_current));
+        g_items.push_back(*CachedItem(g_current));
     } else {
-        for (HKL h : OrderedLayouts()) g_items.push_back(CachedItem(h));
+        for (HKL h : OrderedLayouts()) g_items.push_back(*CachedItem(h));
         if (g_s.reverseOrder) std::reverse(g_items.begin(), g_items.end());
     }
     // Only-new-language mode is sized for the widest language, so the panel keeps
     // its size and spot while you press through them.
-    std::vector<LangItem*> sizing = g_items;
+    std::vector<LangItem> sizing = g_items;
     if (g_s.onlyNew)
-        for (HKL h : OrderedLayouts()) sizing.push_back(CachedItem(h));
+        for (HKL h : OrderedLayouts()) sizing.push_back(*CachedItem(h));
     g_abbrCol = 0;
     g_codeCol = 0;
-    for (auto it : sizing) g_abbrCol = max(g_abbrCol, it->abbrW), g_codeCol = max(g_codeCol, it->codeW);
+    for (auto& it : sizing) g_abbrCol = max(g_abbrCol, it.abbrW), g_codeCol = max(g_codeCol, it.codeW);
     g_rowH = g_s.padY * 2 + (g_s.showName && g_s.showLayout ? LINE1 + LINE_GAP + LINE2 : LINE1);
     float maxW = 0, sumW = 0;
-    for (auto it : sizing) maxW = max(maxW, ItemWidth(it));
-    for (auto it : g_items) sumW += ItemWidth(it);
+    for (auto& it : sizing) maxW = max(maxW, ItemWidth(it));
+    for (auto& it : g_items) sumW += ItemWidth(it);
     size_t n = g_items.size();
     if (g_s.horizontal && !g_s.onlyNew) {
         g_W = g_s.pad * 2 + sumW + g_s.itemGap * (n - 1);
@@ -801,6 +846,7 @@ static bool Draw(float e, float s, float m) {
     bool dark = g_dark;
     float op = g_s.opacity / 100.f, r = (float)g_s.cornerRadius;
     UINT accent = g_accentRgb;
+    EnsureFormats();  // a settings reload drops them, also under a visible panel
 
     g_rt->BeginDraw();
     g_rt->Clear({0, 0, 0, 0});
@@ -839,7 +885,7 @@ static bool Draw(float e, float s, float m) {
 
     UINT fg = dark ? 0xFFFFFF : 0x1A1A1A;
     for (size_t i = 0; i < g_items.size(); i++) {
-        LangItem* it = g_items[i];
+        const LangItem* it = &g_items[i];
         D2D1_RECT_F rc = ItemRect(i);
         float ir = max(0.f, r - g_s.pad + 1);  // box corners follow the panel's
         if (it->hkl == g_current && !g_s.onlyNew) {
@@ -971,13 +1017,23 @@ static POINT PlaceNear(const Anchor& a, int w, int h, int inset, Placement* side
     return {max((int)wa.left + em, min(x, (int)wa.right - em - w)), max((int)wa.top + em, min(y, (int)wa.bottom - em - h))};
 }
 
-static Anchor g_anchor;  // where the visible panel was placed
+static Anchor g_anchor;         // where the visible panel was placed
+static HWND g_anchorFg;         // the foreground window it belongs to
+static ULONGLONG g_anchorAt;    // looked up just now for Windows' switcher (WM_APP_HAS_ANCHOR), 0 = no
 
-// keepAnchor: the panel is already on screen, so repeated switches reuse its
+// While the panel is on screen, repeated switches in the same window reuse its
 // anchor instead of looking the caret up again. The panel then can't jump
 // around between presses, even when an app reports the caret inconsistently.
-static bool PlacePanel(bool keepAnchor) {
-    if (!keepAnchor && !FindAnchor(&g_anchor)) return false;
+static bool PlacePanel() {
+    HWND fg = GetForegroundWindow();
+    bool keep = fg == g_anchorFg && (g_state != State::Hidden || GetTickCount64() - g_anchorAt < 500);
+    g_anchorAt = 0;
+    if (!keep) {
+        Anchor found{};
+        if (!FindAnchor(&found)) return false;
+        g_anchor = found;
+        g_anchorFg = fg;
+    }
     const Anchor& a = g_anchor;
     g_dpiScale = a.dpi;
     float s = g_dpiScale * g_s.scale / 100.f;
@@ -1025,11 +1081,14 @@ static void Animate() {
     SetEvent(g_frameWake);
 }
 
+static bool WindowsSwitcherShown();
+
 static void ShowPopup() {
     g_dark = IsDark();
     g_accentRgb = AccentRgb(g_dark);
     BuildItems();
-    if (g_items.empty() || !PlacePanel(g_state != State::Hidden)) return;
+    if (g_items.empty() || !PlacePanel()) return;
+    if (WindowsSwitcherShown()) return;  // it came up in its own place while the caret was looked up: one is enough
     g_dirty = true;  // language, theme or list may have changed
     if (g_state == State::Out) {
         // Caught while fading out: fade back in from the current frame instead of
@@ -1051,6 +1110,24 @@ static void ShowPopup() {
     StartHideTimer();
 }
 
+// ShowPopup() after the "Delay before appearing"; a panel already on screen updates at once.
+static bool g_appearPending;
+
+static void CancelAppear() {
+    if (g_appearPending) KillTimer(g_hwnd, TIMER_APPEAR);
+    g_appearPending = false;
+}
+
+static void RequestShow() {
+    if (!g_s.appearDelay || g_state != State::Hidden) {
+        CancelAppear();
+        ShowPopup();
+    } else if (!g_appearPending) {
+        g_appearPending = true;
+        SetTimer(g_hwnd, TIMER_APPEAR, g_s.appearDelay, nullptr);
+    }
+}
+
 // ---------------------------------------------------------------- Windows' own panel
 
 // InputSwitch.dll (in explorer) shows the Win+Space panel as a top-level
@@ -1059,7 +1136,7 @@ static void ShowPopup() {
 // before it's drawn. Rewriting x/y there moves the real panel.
 static std::atomic<HWND> g_flyout;
 static ULONGLONG g_flyoutSeenAt;
-static std::atomic<bool> g_flyoutClassic;  // this time Windows' switcher shows itself (no text cursor)
+static std::atomic<bool> g_flyoutClassic;  // this time Windows' switcher shows itself (no text cursor, or no answer in time)
 
 static bool IsFlyout(HWND hwnd) {
     if (hwnd == g_flyout) return true;
@@ -1075,6 +1152,8 @@ static bool FlyoutShowing() {
     return f && IsWindowVisible(f) &&
            !(SUCCEEDED(DwmGetWindowAttribute(f, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked);
 }
+
+static bool WindowsSwitcherShown() { return g_flyoutClassic && FlyoutShowing(); }
 
 // Opened by clicking the language indicator on the taskbar: pointer over a taskbar
 // and no hotkey key held (Win+Space / Alt+Shift hold always have one down).
@@ -1092,28 +1171,28 @@ using SetWindowPos_t = decltype(&SetWindowPos);
 static SetWindowPos_t SetWindowPos_Original;
 
 static BOOL WINAPI SetWindowPos_Hook(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags) {
-    if (IsFlyout(hwnd)) Wh_Log(L"flyout SetWindowPos %d,%d %dx%d flags=%X", x, y, cx, cy, flags);
-    if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default && IsFlyout(hwnd) &&
-        OpenedFromTaskbar()) {
+    if (!IsFlyout(hwnd)) return SetWindowPos_Original(hwnd, after, x, y, cx, cy, flags);
+    Wh_Log(L"flyout SetWindowPos %d,%d %dx%d flags=%X", x, y, cx, cy, flags);
+    if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default && OpenedFromTaskbar()) {
         g_flyoutClassic = true;  // don't mirror its selection in our panel
         Wh_Log(L"native panel left in place: opened from the taskbar");
-    } else if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default && IsFlyout(hwnd)) {
+    } else if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default) {
         if (g_s.nativePanel == NativePanel::Hide) {
             // No text cursor (and no mouse-pointer option) + "keep Windows' usual
             // behavior": leave Windows' switcher where it is and stay out of the way.
             // The caret check runs on the popup thread (see below); if it can't
-            // answer in time, hide: two panels is the worse outcome.
+            // answer in time, Windows' switcher stays and ShowPopup() keeps ours away.
             DWORD_PTR anchor = 1;
             if (g_s.noCursorClassic && !g_s.noCursorMouse && g_hwnd &&
                 !SendMessageTimeoutW(g_hwnd, WM_APP_HAS_ANCHOR, 0, 0, SMTO_ABORTIFHUNG, 300, &anchor))
-                anchor = 1;
+                anchor = 0;
             g_flyoutClassic = !anchor;
             if (anchor) {
                 x = y = -32000;
                 Wh_Log(L"native panel moved off-screen");
                 if (g_hwnd) PostMessageW(g_hwnd, WM_APP_FLYOUT_SHOWN, 0, 0);
             } else {
-                Wh_Log(L"native panel left in place: no text cursor");
+                Wh_Log(L"native panel left in place: no text cursor (or no answer)");
             }
         } else if (g_hwnd) {
             RECT rc;
@@ -1122,14 +1201,15 @@ static BOOL WINAPI SetWindowPos_Hook(HWND hwnd, HWND after, int x, int y, int cx
             int h = (flags & SWP_NOSIZE) ? rc.bottom - rc.top : cy;
             // Caret lookup can be slow (UIA), so it runs on the popup thread,
             // never on the flyout's own UI thread; give up after 300 ms.
-            POINT p;
-            DWORD_PTR ok = 0;
-            if (SendMessageTimeoutW(g_hwnd, WM_APP_PLACE_NATIVE, MAKEWPARAM(w, h), (LPARAM)&p,
-                                    SMTO_ABORTIFHUNG, 300, &ok) && ok) {
-                Wh_Log(L"native panel %dx%d: %d,%d -> %ld,%ld", w, h, x, y, p.x, p.y);
-                x = p.x, y = p.y;
+            // The position comes back in the result, not through a pointer: after a
+            // timeout the popup thread would write into this dead stack frame.
+            DWORD_PTR pos = 0;
+            if (SendMessageTimeoutW(g_hwnd, WM_APP_PLACE_NATIVE, MAKEWPARAM(w, h), 0, SMTO_ABORTIFHUNG, 300, &pos) &&
+                pos) {
+                x = GET_X_LPARAM(pos), y = GET_Y_LPARAM(pos);
+                Wh_Log(L"native panel %dx%d -> %d,%d", w, h, x, y);
             } else {
-                Wh_Log(L"native panel: no position (ok=%d, err=%u)", (int)ok, GetLastError());
+                Wh_Log(L"native panel: no position (err=%u)", GetLastError());
             }
         }
     }
@@ -1176,13 +1256,18 @@ static DWORD WINAPI SelectionThread(void*) {
     CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia));
     if (uia) uia->put_ConnectionTimeout(500), uia->put_TransactionTimeout(500);
     while (WaitForSingleObject(g_selWake, INFINITE) == WAIT_OBJECT_0 && !g_selQuit) {
-        int i = FlyoutSelection(uia);
+        int i = -1;  // just opened: its list may take a moment to fill
+        for (int n = 0; n < 20 && !g_selQuit && (i = FlyoutSelection(uia)) < 0; n++) Sleep(10);
         if (i >= 0) PostMessageW(g_hwnd, WM_APP_FLYOUT_SEL, i, 0);
     }
     if (uia) uia->Release();
     CoUninitialize();
     return 0;
 }
+
+// The panel shows what Windows' switcher has selected, but the switch itself only
+// happens on release. If it doesn't, Poll() takes the preview back.
+static bool g_previewing;
 
 // Windows' switcher (open off-screen) has entry i selected: show that in this
 // panel instead, and keep the panel up for as long as the switcher is open.
@@ -1191,38 +1276,17 @@ static void OnFlyoutSelection(int i) {
     if (GetTickCount64() - g_flyoutSeenAt > 200) return;  // stale: switcher already closed
     auto list = OrderedLayouts();
     if (i >= (int)list.size()) return;
+    g_previewing = list[i] != g_lastHkl;
     if (list[i] != g_current || g_state == State::Hidden || g_state == State::Out) {
         g_current = list[i];
-        KillTimer(g_hwnd, TIMER_APPEAR);
-        ShowPopup();
+        RequestShow();
     } else {
         StartHideTimer();
     }
 }
 
-// The layout Windows switches to next from `from` (Settings order, wrapping).
-static HKL NextLayout(HKL from, bool back) {
-    auto list = OrderedLayouts();
-    auto it = std::find(list.begin(), list.end(), from);
-    if (list.size() < 2 || it == list.end()) return nullptr;
-    size_t i = it - list.begin(), n = list.size();
-    return list[back ? (i + n - 1) % n : (i + 1) % n];
-}
-
-// Show the language Windows is about to switch to, before the app has
-// processed the switch (it lands a poll or two later and then just confirms).
-static ULONGLONG g_predictedAt;  // a shown prediction not yet confirmed by a real switch
-
-static void ShowPredicted(bool back) {
-    HKL next = NextLayout(g_lastHkl, back);
-    if (!next) return;
-    g_current = next;
-    g_predictedAt = GetTickCount64();
-    KillTimer(g_hwnd, TIMER_APPEAR);
-    ShowPopup();
-}
-
 static void FadeOut() {
+    CancelAppear();
     if (g_state == State::Hidden || g_state == State::Out) return;
     Wh_Log(L"fade out");
     KillTimer(g_hwnd, TIMER_HIDE);
@@ -1246,20 +1310,21 @@ static void LoadHotkey() {
 }
 
 // Windows switches when the Alt+Shift (Ctrl+Shift) chord is released without
-// another key in between. Watching the chord lets the panel come up right at
-// release instead of after the app catches up, and while the chord is held.
-static ULONGLONG g_chordSince;  // 0 = chord not down
-static bool g_chordSpoiled;      // another key went down during it
-static bool g_chordShown;        // panel already shows its prediction
+// another key in between. Some programs inject a dummy key while Alt is down
+// (too short to see here), and then it doesn't switch at all. So the chord never
+// decides which language to show: it only shows the current one while held and
+// makes Poll() look for the real switch, which lands ~10 ms after the release.
+static ULONGLONG g_chordSince;    // 0 = chord not down
+static bool g_chordSpoiled;       // another key went down during it
+static bool g_chordShown;         // held long enough: the panel is up
+static ULONGLONG g_confirmUntil;  // a switch is expected until then
 
 static void WatchChord(ULONGLONG now) {
     if (g_s.nativePanel != NativePanel::Hide || (g_hotkey != 1 && g_hotkey != 2)) return;
     bool alt = g_hotkey == 1;
-    int mod = alt ? VK_MENU : VK_CONTROL, other = alt ? VK_CONTROL : VK_MENU;
-    int modL = alt ? VK_LMENU : VK_LCONTROL, modR = alt ? VK_RMENU : VK_RCONTROL;
-    bool chord = Down(VK_SHIFT) && Down(mod) && !Down(other) && !Down(VK_LWIN) && !Down(VK_RWIN);
-    if (chord) {
-        for (int vk = 0x08; vk <= 0xFE && !g_chordSpoiled; vk++) {  // from 0x08: mouse buttons don't count
+    int mod = alt ? VK_MENU : VK_CONTROL, modL = alt ? VK_LMENU : VK_LCONTROL, modR = alt ? VK_RMENU : VK_RCONTROL;
+    if (Down(VK_SHIFT) && Down(mod)) {
+        for (int vk = 0x08; vk <= 0xFF && !g_chordSpoiled; vk++) {  // from 0x08: mouse buttons don't count
             if (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT || vk == mod || vk == modL || vk == modR) continue;
             if (Down(vk)) g_chordSpoiled = true;
         }
@@ -1270,22 +1335,20 @@ static void WatchChord(ULONGLONG now) {
             SetTimer(g_hwnd, TIMER_CHORD, 10, nullptr);
         }
         if (g_chordSpoiled) {
-            // e.g. Shift+Alt+F in an editor: no switch is coming, take the preview back
-            if (g_chordShown) g_chordShown = false, g_predictedAt = 0, FadeOut();
-            return;
-        }
-        if (!g_chordShown && now - g_chordSince >= (ULONGLONG)g_s.holdDelay) {  // held: preview
+            // e.g. Shift+Alt+F in an editor: no switch is coming, take the panel back
+            if (g_chordShown) g_chordShown = false, FadeOut();
+        } else if (g_chordShown) {
+            if (g_state != State::Hidden) StartHideTimer();  // keep it up while held
+        } else if (now - g_chordSince >= (ULONGLONG)g_s.holdDelay && g_lastHkl && !FlyoutShowing()) {
             g_chordShown = true;
-            ShowPredicted(false);
-        } else if (g_chordShown && g_state != State::Hidden) {
-            StartHideTimer();  // keep it up while held
+            g_current = g_lastHkl;
+            RequestShow();
         }
         return;
     }
-    if (g_chordSince) Wh_Log(L"chord up, spoiled=%d", g_chordSpoiled);
-    if (g_chordSince && !g_chordSpoiled && !g_chordShown) ShowPredicted(false);  // tapped
-    if (g_chordSince && g_chordShown && g_predictedAt) g_predictedAt = now;  // held: the switch comes now, wait from here
-    if (g_chordSince) KillTimer(g_hwnd, TIMER_CHORD);
+    if (!g_chordSince) return;
+    Wh_Log(L"chord up, spoiled=%d", g_chordSpoiled);
+    if (!g_chordSpoiled) g_confirmUntil = now + 400;
     g_chordSince = 0;
     g_chordSpoiled = false;
 }
@@ -1295,16 +1358,20 @@ static void WatchChord(ULONGLONG now) {
 // (Space still held after Win+Space) don't count, only new presses.
 // ponytail: sampled every 50 ms, a tap shorter than that is missed; typing taps are longer.
 static void WatchTyping() {
-    static bool wasDown[256];
-    bool armed = g_s.hideOnTyping && (g_state == State::In || g_state == State::Shown) && !g_chordSince &&
-                 !FlyoutShowing() && !Down(VK_LWIN) && !Down(VK_RWIN);
+    static bool wasDown[256], watching;
+    if (!g_s.hideOnTyping || (g_state != State::In && g_state != State::Shown)) {
+        watching = false;  // no panel: don't scan the keyboard at all
+        return;
+    }
+    // the first scan after the panel came up only records what is already down
+    bool armed = watching && !g_chordSince && !FlyoutShowing() && !Down(VK_LWIN) && !Down(VK_RWIN);
+    watching = true;
     for (int vk = 0x08; vk <= 0xFE; vk++) {  // from 0x08: mouse buttons don't count
         bool down = Down(vk);
         bool modifier = (vk >= VK_SHIFT && vk <= VK_MENU) || (vk >= VK_LSHIFT && vk <= VK_RMENU) ||
                         vk == VK_LWIN || vk == VK_RWIN;
         if (armed && down && !wasDown[vk] && !modifier) {
             Wh_Log(L"typing: hide");  // no key code: the log must not record what is typed
-            g_predictedAt = 0;
             FadeOut();
             armed = false;
         }
@@ -1314,16 +1381,13 @@ static void WatchTyping() {
 
 static void Poll() {
     ULONGLONG now = GetTickCount64();
-    if (FlyoutShowing()) {
+    bool flyout = FlyoutShowing();
+    if (flyout) {
         g_flyoutSeenAt = now;
         if (g_s.nativePanel == NativePanel::Hide && !g_flyoutClassic && g_selWake) SetEvent(g_selWake);
     }
     WatchChord(now);
     WatchTyping();
-    if (g_predictedAt && !g_chordSince && now - g_predictedAt > 400) {
-        g_predictedAt = 0;  // predicted a switch that never came
-        FadeOut();
-    }
     HWND fg = GetForegroundWindow();
     if (!fg || fg == g_hwnd) return;
     HWND input = InputWindow(fg);
@@ -1332,25 +1396,45 @@ static void Poll() {
     if (GetGUIThreadInfo(tid, &gti) && gti.hwndFocus) tid = GetWindowThreadProcessId(gti.hwndFocus, nullptr);
     if (g_s.rememberCaret) RememberCaret(fg, gti);
     HKL hkl = GetKeyboardLayout(tid);
-    if (fg != g_lastFg) {
-        g_lastFg = fg;
-        g_fgChangedAt = now;
-    }
-    if (hkl == g_lastHkl) return;
-    bool firstPoll = !g_lastHkl;
+    if (!hkl) return;
+    if (fg != g_lastFg) g_lastFg = fg, g_fgChangedAt = now;
+    if (tid != g_lastTid) g_lastTid = tid, g_tidChangedAt = now;
     g_lastHkl = hkl;
-    g_predictedAt = 0;
-    // A different layout right after a focus change is the new window's own
-    // layout (per-app input mode / activation sync), not a user switch.
-    Wh_Log(L"layout %p -> fg %p, first=%d, sinceFocus=%llu ms", hkl, fg, firstPoll, now - g_fgChangedAt);
-    if (firstPoll || now - g_fgChangedAt < 300) return;
-    // Windows' panel was on screen for this switch (it commits on key release):
-    // don't show a second one, unless that panel is hidden by this mod.
-    if (g_s.nativePanel != NativePanel::Hide && now - g_flyoutSeenAt < 500) return;
-    g_current = hkl;
-    g_dirty = true;  // a panel still up shows the new highlight on its next frame
-    if (g_s.appearDelay) SetTimer(g_hwnd, TIMER_APPEAR, g_s.appearDelay, nullptr);
-    else ShowPopup();
+
+    // Compared with what this same thread had before: an app can move the focus between threads (Alt does
+    // it in some), and each thread has its own layout, so a different one there isn't a switch.
+    if (g_threadHkl.size() > 256) g_threadHkl.clear();  // ponytail: crude bound, ended threads pile up otherwise
+    HKL& seen = g_threadHkl[tid];
+    HKL before = seen;
+    seen = hkl;
+    if (hkl != before) {
+        // Right after a focus change it's the window's or thread's own layout catching up, not a user switch.
+        // Except that the hotkey itself can move the focus between threads of one window.
+        bool asked = now < g_confirmUntil || now - g_flyoutSeenAt < 500;
+        bool user = before && now - g_fgChangedAt >= 300 && (asked || now - g_tidChangedAt >= 300);
+        // Windows' panel was on screen for this switch (it commits on key release):
+        // don't show a second one, unless that panel is hidden by this mod.
+        bool windows = (g_s.nativePanel != NativePanel::Hide || g_flyoutClassic) && now - g_flyoutSeenAt < 500;
+        Wh_Log(L"layout %p -> %p, fg %p tid %u, user=%d windows=%d", before, hkl, fg, tid, user, windows);
+        if (user && !windows) {
+            g_previewing = false;
+            g_current = hkl;
+            RequestShow();
+        }
+    }
+    if (g_previewing && !flyout && now - g_flyoutSeenAt > 400) {
+        g_previewing = false;
+        if (g_current != hkl && (g_state == State::In || g_state == State::Shown)) {
+            Wh_Log(L"switcher closed without a switch: back to the real layout");
+            g_current = hkl;
+            ShowPopup();
+        }
+    }
+}
+
+static void ApplyClickThrough() {
+    LONG_PTR ex = GetWindowLongPtrW(g_hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(g_hwnd, GWL_EXSTYLE, g_s.clickThrough ? ex | WS_EX_TRANSPARENT : ex & ~(LONG_PTR)WS_EX_TRANSPARENT);
 }
 
 static int HitItem(LPARAM lp) {
@@ -1368,14 +1452,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_TIMER:
             switch (wp) {
                 case TIMER_POLL: Poll(); return 0;
-                case TIMER_CHORD: WatchChord(GetTickCount64()); return 0;
-                case TIMER_APPEAR: KillTimer(hwnd, TIMER_APPEAR); ShowPopup(); return 0;
+                case TIMER_CHORD:
+                    Poll();
+                    if (!g_chordSince && GetTickCount64() >= g_confirmUntil) KillTimer(hwnd, TIMER_CHORD);
+                    return 0;
+                case TIMER_APPEAR: CancelAppear(); ShowPopup(); return 0;
                 case TIMER_HIDE: {
                     POINT pt;
                     RECT rc;
                     GetCursorPos(&pt);
                     GetWindowRect(hwnd, &rc);
-                    if (PtInRect(&rc, pt)) return 0;  // hovered: keep it, timer fires again
+                    if (!g_s.clickThrough && PtInRect(&rc, pt)) return 0;  // hovered: keep it, timer fires again
+                    if (g_previewing && GetTickCount64() - g_flyoutSeenAt < 500) return 0;  // Poll settles it first
                     // a key of the language hotkey still held (Shift down, tapping Alt
                     // to step through languages): keep it, hide after the release
                     if ((g_hotkey == 1 || g_hotkey == 2) &&
@@ -1405,39 +1493,38 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 int i = HitItem(lp);
                 if (i >= 0) {
                     HWND fg = GetForegroundWindow();
-                    PostMessageW(InputWindow(fg), WM_INPUTLANGCHANGEREQUEST, 0, (LPARAM)g_items[i]->hkl);
+                    PostMessageW(InputWindow(fg), WM_INPUTLANGCHANGEREQUEST, 0, (LPARAM)g_items[i].hkl);
                 }
             }
             return 0;
         case WM_APP_PLACE_NATIVE: {
-            Anchor a;
+            Anchor a{};
             if (!FindAnchor(&a)) return 0;
             Placement side;
             // Windows' panel: text column starts ~16 DIPs in (4 margin + 12 padding)
-            *(POINT*)lp = PlaceNear(a, LOWORD(wp), HIWORD(wp), (int)(16 * a.dpi), &side);
-            return 1;
+            return (LRESULT)PackPoint(PlaceNear(a, LOWORD(wp), HIWORD(wp), (int)(16 * a.dpi), &side));
         }
         case WM_APP_HAS_ANCHOR: {
             if (g_state != State::Hidden) return 1;  // panel already up at its anchor
-            RECT rc;
-            return FindCaret(&rc);
+            Anchor a{};
+            if (!FindAnchor(&a)) return 0;
+            g_anchor = a;  // ShowPopup() comes right after: don't look it up twice
+            g_anchorFg = GetForegroundWindow();
+            g_anchorAt = GetTickCount64();
+            return 1;
         }
         case WM_APP_FLYOUT_SEL:
             OnFlyoutSelection((int)wp);
             return 0;
         case WM_APP_FLYOUT_SHOWN:
-            // Windows' switcher just opened (off-screen). Its first selection is the
-            // next language (previous with Shift held): show that right away, the
-            // UIA read confirms or corrects it a moment later.
+            // Windows' switcher just opened (off-screen): read what it has selected and show that.
             g_flyoutSeenAt = GetTickCount64();
-            if (g_state == State::Hidden || g_state == State::Out) ShowPredicted(Down(VK_SHIFT) && Down(VK_LWIN));
-            g_predictedAt = 0;  // the switcher, not a hotkey, owns this one
             if (g_selWake) SetEvent(g_selWake);
             return 0;
         case WM_APP_RELOAD:
             LoadSettings();
             LoadHotkey();
-            EnsureUIA();
+            ApplyClickThrough();
             g_cache.clear();
             ReleaseFormats();
             return 0;
@@ -1455,7 +1542,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 static DWORD WINAPI PopupThread(void*) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    EnsureUIA();
     D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d);
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&g_dw);
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
@@ -1473,6 +1559,10 @@ static DWORD WINAPI PopupThread(void*) {
                              L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, wc.hInstance, nullptr);
     if (g_hwnd && g_rt && g_dw) {
         LoadHotkey();
+        ApplyClickThrough();
+        g_caretWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        g_caretIdle = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+        g_caretThread = CreateThread(nullptr, 0, CaretThread, nullptr, 0, nullptr);
         g_selWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         g_selThread = CreateThread(nullptr, 0, SelectionThread, nullptr, 0, nullptr);
         g_frameWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -1496,6 +1586,11 @@ static DWORD WINAPI PopupThread(void*) {
         if (g_selThread) WaitForSingleObject(g_selThread, INFINITE), CloseHandle(g_selThread);  // UIA timeouts bound this
         CloseHandle(g_selWake);
         g_selThread = g_selWake = nullptr;
+        g_caretQuit = true;
+        SetEvent(g_caretWake);
+        if (g_caretThread) WaitForSingleObject(g_caretThread, INFINITE), CloseHandle(g_caretThread);
+        CloseHandle(g_caretWake);
+        CloseHandle(g_caretIdle);
     } else {
         Wh_Log(L"init failed: hwnd=%p rt=%p dw=%p", g_hwnd, g_rt, g_dw);
         if (g_hwnd) DestroyWindow(g_hwnd);
@@ -1510,7 +1605,6 @@ static DWORD WINAPI PopupThread(void*) {
     if (g_rt) g_rt->Release();
     if (g_dw) g_dw->Release();
     if (g_d2d) g_d2d->Release();
-    if (g_uia) g_uia->Release();
     CoUninitialize();
     return 0;
 }
@@ -1529,7 +1623,11 @@ BOOL Wh_ModInit() {
                            (void**)&ImmSetCandidateWindow_Original);
         return TRUE;
     }
-    // Explorer can run several processes; one popup is enough.
+    // Explorer can run several processes; one popup is enough, and it has to be in the shell's,
+    // where Windows' switcher lives. No shell window yet = this process is about to become it.
+    DWORD shellPid = 0;
+    GetWindowThreadProcessId(GetShellWindow(), &shellPid);
+    if (shellPid && shellPid != GetCurrentProcessId()) return TRUE;
     g_mutex = CreateMutexW(nullptr, FALSE, L"Local\\MacStyleLanguagePopup");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(g_mutex);

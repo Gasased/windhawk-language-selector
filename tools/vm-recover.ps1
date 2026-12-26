@@ -3,7 +3,7 @@
 #   .\tools\vm-recover.ps1
 $ErrorActionPreference = 'Stop'
 $vb = 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe'
-$vmName = 'win11-langbar'
+$vmName = 'win11-langbar-fast'
 $proj = Split-Path $PSScriptRoot
 $vm = "$PSScriptRoot\vm.ps1"
 function Ping([int]$t) {

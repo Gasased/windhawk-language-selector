@@ -18,7 +18,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $vb = 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe'
-$vm = 'win11-langbar'
+$vm = 'win11-langbar-fast'
 $proj = Split-Path $PSScriptRoot
 
 switch ($Cmd) {

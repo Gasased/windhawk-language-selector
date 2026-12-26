@@ -93,7 +93,7 @@ function Guest([string]$code, [int]$t = 120) { & $vm run $code -Timeout $t }
 $script:t0 = 0; $script:keyLog = @()
 function Ms { [int](([Diagnostics.Stopwatch]::GetTimestamp() - $script:t0) * 1000 / [Diagnostics.Stopwatch]::Frequency) }
 function Scan([string]$codes) {
-    & $vb controlvm win11-langbar keyboardputscancode $codes.Split(' ')
+    & $vb controlvm win11-langbar-fast keyboardputscancode $codes.Split(' ')
     if ($script:t0) { $script:keyLog += '{0,6} ms  sent {1}' -f (Ms), $codes }   # logged once the key is in
 }
 
@@ -142,7 +142,7 @@ Start-Sleep -Milliseconds 300
 '@ | Out-Host
     Start-Sleep -Milliseconds 500
     Scan '1d 1e 9e 9d'   # Ctrl+A: replace whatever Notepad restored
-    & $vb controlvm win11-langbar keyboardputstring "The quick brown fox`nHello world" | Out-Null
+    & $vb controlvm win11-langbar-fast keyboardputstring "The quick brown fox`nHello world" | Out-Null
     if ($NoCaret) {
         Guest @'
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 700
@@ -182,7 +182,7 @@ foreach ($layout in $Layouts) {
             $dir = "$out\$case"; New-Item -ItemType Directory -Force $dir | Out-Null
             Prepare-Notepad
             $logPos = (Get-Item "$proj\vm-share\debug.log").Length
-            & $vb controlvm win11-langbar screenshotpng "$dir\base.png" | Out-Null
+            & $vb controlvm win11-langbar-fast screenshotpng "$dir\base.png" | Out-Null
             # frames are shot on a thread while the keys go in
             $script:t0 = [Diagnostics.Stopwatch]::GetTimestamp(); $script:keyLog = @()
             $shooter = Start-ThreadJob -ArgumentList $vb, $dir, $burst[$sc], $script:t0 {
@@ -191,7 +191,7 @@ foreach ($layout in $Layouts) {
                 $skew = [int](([Diagnostics.Stopwatch]::GetTimestamp() - $t0) * 1000 / [Diagnostics.Stopwatch]::Frequency) - $t.ElapsedMilliseconds
                 while ($t.Elapsed.TotalSeconds -lt $secs) {
                     $ms = $t.ElapsedMilliseconds + $skew   # frame name = ms on the shared clock, taken at shot start
-                    & $vb controlvm win11-langbar screenshotpng ("$dir\{0:d2}_{1}ms.png" -f $i++, $ms) | Out-Null
+                    & $vb controlvm win11-langbar-fast screenshotpng ("$dir\{0:d2}_{1}ms.png" -f $i++, $ms) | Out-Null
                 }
             }
             Start-Sleep -Milliseconds 150

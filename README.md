@@ -69,11 +69,11 @@ Nothing to learn. Switch languages the way you already do:
 | **Win+Space** | Windows' own switcher stays hidden; this panel shows its selection as you press Space (with the default *Hide it*; see [When there is no text cursor](#when-there-is-no-text-cursor) for windows without a cursor). |
 | Any other shortcut or tool that switches the language while you stay in the app | The panel appears at the cursor a moment after the switch. |
 
-With *Click a language to switch to it* on, click a language in the panel to switch to it (not available with *Show only the new language*). Hover over the panel to keep it open; with the default short visible time, move the pointer onto it quickly or raise *Time visible after the keys are released*.
+The mouse passes straight through the panel, so it never gets in the way of a click. Turn off *Let the mouse pass through the panel* to hover over it and keep it open; with *Click a language to switch to it* also on, click a language in it to switch (not available with *Show only the new language*). When hovering, with the default short visible time, move the pointer onto it quickly or raise *Time visible after the keys are released*.
 
 Picking a language from the taskbar's language indicator moves focus to the taskbar, so the panel doesn't appear for that.
 
-The mod reads the language hotkey you chose in Windows (Settings → Time & language → Typing → Advanced keyboard settings → Input language hot keys). If that hotkey is Alt+Shift or Ctrl+Shift, and *Windows' own language switcher* is set to *Hide it* (the default), the panel appears the instant you release the keys and holding them shows the preview. In every other case (a different hotkey, a separate layout-switching hotkey, other tools, or the other switcher modes) the panel appears as soon as Windows reports the change, a fraction of a second later.
+The mod reads the language hotkey you chose in Windows (Settings → Time & language → Typing → Advanced keyboard settings → Input language hot keys). If that hotkey is Alt+Shift or Ctrl+Shift, and *Windows' own language switcher* is set to *Hide it* (the default), holding the keys shows the panel with the current language, and after you release them it moves to the new one as soon as Windows has really switched. If no switch happens (some programs get in the way of Alt+Shift), the panel doesn't pretend otherwise. In every other case (a different hotkey, a separate layout-switching hotkey, other tools, or the other switcher modes) the panel appears as soon as Windows reports the change, a fraction of a second later.
 
 ## Settings
 
@@ -88,7 +88,8 @@ The animations below are redrawn illustrations of what each group of settings do
 | Windows' own language switcher | Hide it | What to do with the switcher Windows shows for Win+Space or holding Alt and pressing Shift. **Hide it**: this panel shows its selection instead (recommended). **Show it too, moved next to the text cursor**: Windows' switcher is moved to the cursor (if there is no cursor it stays in its usual place, or goes to the mouse pointer when that no-cursor setting is on), and this panel appears only for switches without Windows' switcher, such as a quick Alt+Shift. **Show it too, where Windows puts it**: Windows' switcher is left alone, and this panel appears for the same quick switches. The instant panel and the hold preview need **Hide it**. |
 | Show only the new language (like macOS) | Off | Off: the whole list with the new language highlighted. On: one entry with just the new language. |
 | Hide as soon as you start typing | On | Any key other than Shift, Ctrl, Alt or Win closes the panel. |
-| Click a language to switch to it | Off | Clicking an entry switches to that language. Doesn't work with *Show only the new language*. |
+| Let the mouse pass through the panel | On | Clicks land on whatever is under the panel. Turn it off to keep the panel open by hovering it, or to click a language. |
+| Click a language to switch to it | Off | Clicking an entry switches to that language. Works only with *Let the mouse pass through the panel* off, and not with *Show only the new language*. |
 
 The panel also stays open while you hold a key of your language hotkey (Shift, Alt or Ctrl). With *Hide as soon as you start typing* off, that includes holding Shift to type capitals.
 
@@ -126,9 +127,9 @@ Games, full-screen apps, the desktop and windows without a text field have no cu
 
 | Setting | Default | What it does |
 |---|---|---|
-| Delay before appearing (ms) | 0 | Waits this long before showing the panel, for switches the mod notices from the language change itself. The instant panel for your language hotkey and the Win+Space panel are not delayed. |
-| Show while the language hotkey is held, after (ms) | 100 | Holding Alt+Shift (or Ctrl+Shift) this long shows the language you are about to switch to; a quicker tap shows the panel when you let go. Lower = earlier, but shortcuts like Shift+Alt+F can flash it briefly. |
-| Time visible after the keys are released (ms) | 300 | About how long the panel stays after you let go of the keys. For switches not made with the keyboard it counts from when the panel appears. Hovering it keeps it open. |
+| Delay before appearing (ms) | 0 | Waits this long before showing the panel. A panel already on screen updates at once. |
+| Show while the language hotkey is held, after (ms) | 100 | Holding Alt+Shift (or Ctrl+Shift) this long shows the panel with the current language; a quicker tap shows it when the language changes. Lower = earlier, but shortcuts like Shift+Alt+F can flash it briefly. |
+| Time visible after the keys are released (ms) | 300 | About how long the panel stays after you let go of the keys. For switches not made with the keyboard it counts from when the panel appears. Hovering it keeps it open if *Let the mouse pass through the panel* is off. |
 | Animation | Fade and slide | Fade and slide, fade and zoom, fade, or none. |
 | Appear animation duration (ms) | 80 | Length of the appear animation (fade plus slide or zoom). |
 | Disappear animation duration (ms) | 220 | Length of the disappear animation. |

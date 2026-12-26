@@ -62,21 +62,25 @@ rewrites x/y (setting `windowsSwitcher`: `hide` (default) = -32000, `caret` = ne
 `default` = untouched). In `hide` mode the mod's panel mirrors the switcher's selection, read via UIA
 (`InputSwitcherItem_<n>` IsSelected, n = Settings language order) on a separate **MTA thread with UIA
 timeouts** — querying it from the popup thread deadlocked explorer's switcher. The hook also posts
-`WM_APP_FLYOUT_SHOWN` so the panel shows the predicted next language immediately. The caret lookup is delegated to the popup thread
+`WM_APP_FLYOUT_SHOWN` so the selection is read right away. If the switcher closes and no switch follows within 400 ms, the panel goes back to the real layout (`g_previewing`). The caret lookup is delegated to the popup thread
 with `SendMessageTimeout` (300 ms), never done on the flyout's thread.
 
 **B. Own popup, for switches without Windows' panel (Alt+Shift / Ctrl+Shift tap,
 or when `windowsSwitcher=hide`).** Dedicated thread + layered window:
 
 1. **Detect a switch**: 50 ms timer reads `GetKeyboardLayout` of the focused
-   thread (UWP: the `Windows.UI.Core.CoreWindow` thread). A changed HKL counts as a
-   user switch only if the foreground window did not change in the last 300 ms
-   (else it's per-app layout / activation sync), and not if Windows' panel was
+   thread (UWP: the `Windows.UI.Core.CoreWindow` thread). **Never predict the language**: Windows skips the switch
+   when a program injects a dummy key during Alt+Shift (reproduced in the VM, `vm-share/synclab.ps1 -Mode inject`;
+   likely what Teams does), and the real switch lands ~10 ms after release anyway. The panel shows a language only after
+   `GetKeyboardLayout` does. Tried and useless: `HSHELL_LANGUAGE` via `RegisterShellHookWindow` never arrives, and
+   Alt+Shift doesn't go through `WM_INPUTLANGCHANGEREQUEST` in a WinForms text box. The HKL is compared with the last one
+   seen on the same thread (`g_threadHkl`: focus can hop between threads with different layouts). It counts as a
+   user switch only if the foreground window (and, without a hotkey just pressed, the focused thread) did not change
+   in the last 300 ms (else it's per-app layout / activation sync), and not if Windows' panel was
    visible in the last 500 ms (it already showed this switch).
    **Chord watch** (`WatchChord`, `GetAsyncKeyState`, 10 ms while held): the language hotkey
-   (`HKCU\Keyboard Layout\Toggle`) released with no other key → show the predicted next layout at once;
-   held ≥`holdDelay` (100 ms) → preview. Another key during the chord (Shift+Alt+F) cancels; a prediction with no real
-   switch within 400 ms of release fades out. Hides `hideDelay` (300 ms) after the last show / key release;
+   (`HKCU\Keyboard Layout\Toggle`) released with no other key → `Poll` every 10 ms for 400 ms to catch the real switch;
+   held ≥`holdDelay` (100 ms) → panel with the current language. Another key during the chord (Shift+Alt+F) cancels. Hides `hideDelay` (300 ms) after the last show / key release;
    `hideOnTyping` (`WatchTyping`, 50 ms poll): any new non-modifier key press while visible hides it. The hide timer also waits while a hotkey key (Shift / Alt or Ctrl) is held: Shift held + Alt taps, or Alt held while Windows' switcher opens ~600 ms later, would otherwise fade and re-show. While visible the panel keeps its anchor (no re-lookup, no drift);
    only-new-language mode is sized for the widest language.
 2. **Find the caret** (physical px): Win32 caret via `GetGUIThreadInfo` (DPI-mapped)
@@ -85,7 +89,7 @@ or when `windowsSwitcher=hide`).** Dedicated thread + layered window:
    window hasn't moved (Qt/Telegram destroy the caret on focus loss and recreate it only on click/key) → MSAA `OBJID_CARET` (Chromium/Electron/Firefox) → UIA `TextPattern2::GetCaretRange`
    / `TextPattern::GetSelection` (WinUI/WPF/UWP). No caret: `noCursorMouse` → panel at the pointer; else no
    anchor, and with `noCursorClassic` the hook leaves Windows' switcher in place (asks the popup thread via
-   `WM_APP_HAS_ANCHOR`, 300 ms; timeout = hide). Games/full-screen get no special handling.
+   `WM_APP_HAS_ANCHOR`, 300 ms; timeout = Windows' switcher stays and ours keeps away). MSAA and UIA run on `CaretThread` (MTA); the popup thread waits for it at most 1 s. Games/full-screen get no special handling.
    `FindAnchor` + `PlaceNear` are shared by A and B.
 3. **Display**: `orientation` × `onlyNewLanguage` (one entry, sized for the widest) × parts`showAbbreviation` /
    `showLanguageName` / `showLayoutName` (code only = compact equal cells, `g_s.codesOnly` is derived; a layout
@@ -106,7 +110,11 @@ Settings search (UIA), no-caret fallback, Win+Space native panel at caret,
 
 ## Test VM
 
-- VirtualBox VM `win11-langbar` (F:\VMs), Windows 11 Pro 26H2 (26300) en-US, user `claude` / `claude`,
+- **Use `win11-langbar-fast`** (C:\VMs, NVMe): flat clone of the old VM's `mod-v0.1` snapshot, 6 GB RAM, Windows Update disabled,
+  network cable unplugged, password never expires, languages en/uk/ru. Snapshot `ready` = powered off, fixed mod installed. All `tools/` scripts point to it.
+- Proof recordings: `vm-share/synctest.ps1` (sync lab: taps, hold, Win+Space, click on the panel) and `vm-share/regress.ps1`. They grab the VM's
+  window with ffmpeg `gdigrab`: VBox's own recorder can't be stopped and restarted. The guest clock drifts against the video.
+- The old VM `win11-langbar` (F:\VMs, HDD, slow), Windows 11 Pro 26H2 (26300) en-US, user `claude` / `claude`,
   UAC off, autologon. Languages: English (US), Ukrainian (Enhanced layout), Japanese (Microsoft IME, Language.Basic FOD).
   Windhawk 2.0.0-alpha.7 (has `windhawk-cli.exe`).
 - **2 vCPUs** — with 4 the VM livelocked under VirtualBox-on-Hyper-V. Display 1600x900 via `setvideomodehint`.
@@ -124,7 +132,7 @@ Settings search (UIA), no-caret fallback, Win+Space native panel at caret,
 .\tools\vm.ps1 deploy                 # install the mod in the VM, logging on, starts dbgview
 .\tools\vm.ps1 run '(New-Object -ComObject WScript.Shell).AppActivate((Get-Process notepad | ? MainWindowTitle)[0].Id)'
 .\tools\vm.ps1 keys alt+shift         # switch language (tap) -> own popup
-& VBoxManage controlvm win11-langbar keyboardputscancode e0 5b 39 b9   # Win down + Space; release: e0 db
+& VBoxManage controlvm win11-langbar-fast keyboardputscancode e0 5b 39 b9   # Win down + Space; release: e0 db
 .\tools\vm.ps1 shot test              # -> shots\test.png, then Read it
 Get-Content vm-share\debug.log -Tail 20
 .\tools\vm.ps1 run '& "C:\Program Files\Windhawk\windhawk-cli.exe" mod settings set local@mac-style-language-popup mode=compact'
