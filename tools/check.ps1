@@ -1,6 +1,6 @@
 # Compile-only check of the mod with the host's Windhawk clang (same flags Windhawk uses).
 # Usage: .\tools\check.ps1 [mods\x.wh.cpp]
-param([string]$Mod = "$PSScriptRoot\..\mods\mac-style-language-popup.wh.cpp")
+param([string]$Mod = "$PSScriptRoot\..\mods\inline-language-switcher.wh.cpp")
 $c = 'C:\Program Files\Windhawk\Compiler'
 $out = "$env:TEMP\whcheck.o"
 # compile only: the Windhawk runtime (InternalWh_*) is only linkable inside Windhawk

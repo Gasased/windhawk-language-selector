@@ -17,7 +17,7 @@ public static class Dbg {
             view.ReadArray(4, buf, 0, buf.Length);
             int n = Array.IndexOf(buf, (byte)0); if (n < 0) n = buf.Length;
             string s = Encoding.Default.GetString(buf, 0, n).TrimEnd();
-            if (s.Contains("[WH]") || s.Contains("mac-style"))
+            if (s.Contains("[WH]") || s.Contains("inline-language"))
                 // the host reads this file over the share while we append: retry instead of dying on a sharing error
                 for (int i = 0; i < 20; i++) {
                     try { File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " " + pid + " " + s + "\r\n"); break; }
