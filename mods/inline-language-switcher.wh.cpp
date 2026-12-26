@@ -20,14 +20,14 @@
 Win+Space) and a small panel shows your languages next to the text cursor,
 not in the corner of the screen.
 
-![Typing in three languages with the panel at the cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/demo.gif)
+![Typing in three languages with the panel at the cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/d5e12e8db47660d26b533ab42af71253fecf54ff/assets/demo.gif)
 
 ## Why
 
 You switch the language and start typing. Which language did you get? Windows
 answers in the corner of the screen, away from the text.
 
-![The same keys without the mod and with it: a list in the corner, then a list at the text cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/why.gif)
+![The same keys without the mod and with it: a list in the corner, then a list at the text cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/d5e12e8db47660d26b533ab42af71253fecf54ff/assets/why.gif)
 
 - **At the text cursor** in Notepad, browsers, Electron apps, Telegram,
   the Settings app, taskbar Search, Start and most other apps.
@@ -39,14 +39,14 @@ answers in the corner of the screen, away from the text.
   panel follows it.
 - **Looks like Windows 11.** Accent color, light and dark theme.
 
-![One switch each in a browser, Settings, taskbar search, Start and Notepad](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/everywhere.gif)
+![One switch each in a browser, Settings, taskbar search, Start and Notepad](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/d5e12e8db47660d26b533ab42af71253fecf54ff/assets/everywhere.gif)
 
 ## Styles
 
 List or a single entry, vertical or horizontal, full names or just
 ENG / УКР / 日本語. Change it on the **Settings** tab.
 
-![All display styles in light and dark theme](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/styles.png)
+![All display styles in light and dark theme](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/d5e12e8db47660d26b533ab42af71253fecf54ff/assets/styles.png)
 
 ## No text cursor?
 
