@@ -212,7 +212,7 @@ The mod looks for the text cursor in several ways, one after another, so it cove
 | Telegram and other Qt apps | Standard Windows caret (plus the *remember* setting right after Alt+Tab) | Telegram |
 | Zed | Reads the position Zed reports to the keyboard input system. Needs `Zed.exe` added to the mod's process list, see below | Zed |
 
-Some apps draw their own cursor and report it nowhere Windows can see; the mod can only find it from inside the app. Zed is one of them. To add such an app: open the mod in Windhawk, go to the **Advanced** tab, add the app's file name (`Zed.exe`, or for example `wezterm-gui.exe`) to the **Custom process inclusion list**, click **Save** and restart the app. Zed is tested; whether another app reports its cursor the same way has to be tried.
+Some apps draw their own cursor and report it nowhere Windows can see; the mod can only find it from inside the app. Zed is one of them. To add such an app (64-bit apps only): open the mod in Windhawk, go to the **Advanced** tab, add the app's file name (`Zed.exe`, or for example `wezterm-gui.exe`) to the **Custom process inclusion list**, click **Save** and restart the app. Zed is tested; whether another app reports its cursor the same way has to be tried.
 
 ## Requirements
 
