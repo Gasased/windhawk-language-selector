@@ -65,6 +65,11 @@ timeouts** — querying it from the popup thread deadlocked explorer's switcher.
 `WM_APP_FLYOUT_SHOWN` so the selection is read right away. If the switcher closes and no switch follows within 400 ms, the panel goes back to the real layout (`g_previewing`). The caret lookup is delegated to the popup thread
 with `SendMessageTimeout` (300 ms), never done on the flyout's thread.
 
+**Z-bands.** Start (band 6) and taskbar Search (band 13) are drawn above every normal topmost window (band 1), so
+the panel was hidden behind them. `NtUserEnableIAMAccess_Hook` moves it to band 3, the band of Windows' own switcher,
+the first time explorer enables IAM access (it does when Start or Search opens). It must happen inside that call, on that
+thread, with `HWND_TOP`: from the popup thread, or with `HWND_TOPMOST`, `SetWindowBand` fails.
+
 **B. Own popup, for switches without Windows' panel (Alt+Shift / Ctrl+Shift tap,
 or when `windowsSwitcher=hide`).** Dedicated thread + layered window:
 

@@ -1083,6 +1083,27 @@ static void Animate() {
 
 static bool WindowsSwitcherShown();
 
+// Start and Search live in z-bands above every normal topmost window, so the panel would open behind them.
+// Only explorer may put a window into such a band, and only on a thread where it has just enabled "IAM
+// access". It does that each time Start or Search opens: the hook uses that moment to move the panel into the
+// band of Windows' own switcher, once. (Undocumented: if it fails, the panel stays a normal topmost window.)
+using NtUserEnableIAMAccess_t = BOOL(WINAPI*)(ULONG64 key, BOOL enable);
+static NtUserEnableIAMAccess_t NtUserEnableIAMAccess_Original;
+constexpr DWORD BAND_IMMERSIVE_IHM = 3;
+
+static BOOL WINAPI NtUserEnableIAMAccess_Hook(ULONG64 key, BOOL enable) {
+    BOOL ok = NtUserEnableIAMAccess_Original(key, enable);
+    static std::atomic<bool> raised;
+    if (ok && enable && g_hwnd && !raised.exchange(true)) {
+        using SetWindowBand_t = BOOL(WINAPI*)(HWND, HWND, DWORD);
+        auto setWindowBand = (SetWindowBand_t)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowBand");
+        bool done = setWindowBand && setWindowBand(g_hwnd, HWND_TOP, BAND_IMMERSIVE_IHM);  // HWND_TOPMOST is refused
+        if (!done) raised = false;  // try again next time
+        Wh_Log(L"panel raised above Start and Search: %d", done);
+    }
+    return ok;
+}
+
 static void ShowPopup() {
     g_dark = IsDark();
     g_accentRgb = AccentRgb(g_dark);
@@ -1635,6 +1656,8 @@ BOOL Wh_ModInit() {
         return TRUE;
     }
     LoadSettings();
+    if (void* iam = (void*)GetProcAddress(GetModuleHandleW(L"win32u.dll"), "NtUserEnableIAMAccess"))
+        Wh_SetFunctionHook(iam, (void*)NtUserEnableIAMAccess_Hook, (void**)&NtUserEnableIAMAccess_Original);
     Wh_SetFunctionHook((void*)SetWindowPos, (void*)SetWindowPos_Hook, (void**)&SetWindowPos_Original);
     g_thread = CreateThread(nullptr, 0, PopupThread, nullptr, 0, nullptr);
     return TRUE;
