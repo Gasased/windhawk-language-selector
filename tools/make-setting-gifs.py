@@ -41,13 +41,13 @@ ITEMS = [dict(code='ENG', name='English (United States)', native='English (Unite
 LINE1, LINE2, LINE_GAP, MARGIN = 20, 16, 2, 18
 DEF = dict(theme='light', accent=None, horizontal=False, only_new=False, reverse=False, abbr=True, name=True,
            layout=True, native=False, scale=100, opacity=97, radius=8, shadow=True, pad=4, padx=16, pady=8,
-           gap=12, itemgap=2, sel=1.0)
+           gap=12, itemgap=2, sel=1.0, font=F_UI)
 
 def P(**kw):
     p = dict(DEF); p.update(kw); return p
 
-def tw(text, size):  # text width in DIPs
-    return font(F_UI, size, text).getlength(text) / S
+def tw(text, size, path):  # text width in DIPs
+    return font(path, size, text).getlength(text) / S
 
 def accent_of(p):
     if p['accent']: return p['accent'] if isinstance(p['accent'], tuple) else hexrgb(p['accent'])
@@ -60,10 +60,11 @@ def geometry(p):
     allitems = [dict(it, label=it['native'] if p['native'] else it['name']) for it in ITEMS]
     if p['only_new']: items = [allitems[int(round(p['sel'])) % 3]]
     else: items = allitems[::-1] if p['reverse'] else allitems
-    abbr_col = max(tw(it['code'], 12) for it in allitems)
-    code_col = max(tw(it['code'], 14) for it in allitems)
+    abbr_col = max(tw(it['code'], 12, p['font']) for it in allitems)
+    code_col = max(tw(it['code'], 14, p['font']) for it in allitems)
     def text_w(it):
-        return max(tw(it['label'], 14) if name else 0, tw(it['layout'], 12 if name else 14) if lay else 0)
+        return max(tw(it['label'], 14, p['font']) if name else 0,
+                   tw(it['layout'], 12 if name else 14, p['font']) if lay else 0)
     row_h = p['pady'] * 2 + (LINE1 + LINE_GAP + LINE2 if name and lay else LINE1)
     def item_w(it):
         if codes: return p['padx'] * 2 + code_col
@@ -103,7 +104,7 @@ def render_panel(p):
     ir = max(0, r - p['pad'] + 1)
     rects = g['rects']
     def text(xy, t, size, alpha, anchor):
-        f = font(F_UI, size * p['scale'] / 100, t)
+        f = font(p['font'], size * p['scale'] / 100, t)
         d.text(xy, t, font=f, fill=fg + (alpha,), anchor=anchor); di.text(xy, t, font=f, fill=alpha, anchor=anchor)
     if not p['only_new']:
         s_ = p['sel'] if not p['reverse'] else (len(rects) - 1 - p['sel'])
@@ -318,7 +319,7 @@ def write_gif(name, frame_fn, duration, fps=FPS, poster=None, start=0.0):
 
 # ---------------------------------------------------------------- scenes
 def scene_placement():
-    """Placement relative to the text cursor, and the flip near the edge."""
+    """Placement relative to the text cursor, both offsets, and the flip near the edge."""
     sides = ['below', 'above', 'right', 'left']
     names = {'below': 'Below', 'above': 'Above', 'right': 'Right', 'left': 'Left'}
     beat = 1.7
@@ -332,30 +333,32 @@ def scene_placement():
             x = text_line(img, 300, 228, 'Hello world')
             c = caret(img, x, 228, t)
             label(img, 'Placement', names[side], t, i * beat, prev=names[sides[i - 1]] if i else None)
-        elif i == 4:
-            side, tt = 'below', t - 4 * beat
+        elif i in (4, 5):
+            side, tt, sideways = 'below', t - i * beat, i == 5
             x = text_line(img, 300, 150, 'Hello world')
             c = caret(img, x, 150, t)
-            offy = lerp(4, 24, smooth(seg(tt, 0.5, 0.9))) if tt < 1.2 else lerp(24, 4, smooth(seg(tt, 1.2, 1.5)))
-            label(img, 'Vertical offset', f'{offy:.0f} px', t, 4 * beat, prev=None)
-            px, py, real = place(c, p, g, k, side, offy=offy)
+            lo, hi = (0, 60) if sideways else (4, 24)
+            off = lerp(lo, hi, smooth(seg(tt, 0.5, 0.9))) if tt < 1.2 else lerp(hi, lo, smooth(seg(tt, 1.2, 1.5)))
+            label(img, 'Horizontal offset' if sideways else 'Vertical offset', f'{off:.0f} px', t, i * beat, prev=None)
+            px, py, real = place(c, p, g, k, side, **({'offx': off} if sideways else {'offy': off}))
             e = seg(tt, 0.1, 0.3) if tt < beat - 0.3 else 1 - seg(tt, beat - 0.3, beat - 0.05)
             blit_panel(img, pim, k, (px, py), e, 'slide', real, out=tt >= beat - 0.3, slide=10)
             if e > 0.5:
                 d = ImageDraw.Draw(img, 'RGBA')
-                d.rectangle([X(c[0] - 30), X(c[2]), X(c[0] + 30), X(py)], fill=(0xE3, 0x00, 0x8C, 90), outline=(0xE3, 0x00, 0x8C, 255), width=X(1))
+                band = (px - off, py + 24, px, py + 48) if sideways else (c[0] - 30, c[2], c[0] + 30, py)
+                if band[2] - band[0] >= 1: d.rectangle([X(v) for v in band], fill=(0xE3, 0x00, 0x8C, 90), outline=(0xE3, 0x00, 0x8C, 255), width=X(1))
             return finish(img)
         else:
-            side, tt = 'below', t - 5 * beat
+            side, tt = 'below', t - 6 * beat
             text_line(img, 56, 90, 'Near the bottom of the window,')
             x = text_line(img, 56, 370, 'there is no room below')
             c = caret(img, x, 370, t)
-            label(img, 'Placement', 'Below, flips up at the edge', t, 5 * beat, prev=None)
+            label(img, 'Placement', 'Below, flips up at the edge', t, 6 * beat, prev=None)
         px, py, real = place(c, p, g, k, side)
         e = seg(tt, 0.25, 0.25 + 0.2) if tt < beat - 0.45 else 1 - seg(tt, beat - 0.45, beat - 0.17)
         blit_panel(img, pim, k, (px, py), e, 'slide', real, out=tt >= beat - 0.45, slide=10)
         return finish(img)
-    return frame, beat * 6
+    return frame, beat * 7
 
 def scene_animation():
     """The four animations in a 2x2 grid, slowed down 2x."""
@@ -487,9 +490,11 @@ def scene_shape():
     return frame, beat * len(phases)
 
 def scene_theme():
-    """Theme and accent color; the editor follows the theme so it reads like a real switch."""
+    """Theme, accent color and font; the editor follows the theme so it reads like a real switch."""
     steps = [('Theme', 'Light', 0.0, None), ('Theme', 'Dark', 1.0, None), ('Accent color', '#FF8800', 1.0, '#FF8800'),
-             ('Accent color', '#E3008C', 1.0, '#E3008C'), ('Accent color', '#16C60C', 1.0, '#16C60C'), ('Theme', 'Light', 0.0, '#16C60C')]
+             ('Accent color', '#E3008C', 1.0, '#E3008C'), ('Accent color', '#16C60C', 1.0, '#16C60C'), ('Theme', 'Light', 0.0, '#16C60C'),
+             ('Font', 'Georgia', 0.0, None), ('Font', 'Cascadia Mono', 0.0, None)]
+    fonts = {'Georgia': 'C:/Windows/Fonts/georgia.ttf', 'Cascadia Mono': F_MONO}
     beat = 1.7
     def frame(t):
         i = min(int(t // beat), len(steps) - 1); tt = t - i * beat
@@ -499,14 +504,14 @@ def scene_theme():
         dark = lerp(pdk, dk, f)
         img = backdrop(dark); window(img, dark)
         prev = steps[i - 1][1] if i and steps[i - 1][0] == title else None
-        x = text_line(img, 60, 100, 'Light or dark, any accent', dark)
+        x = text_line(img, 60, 100, 'Any theme, accent and font', dark)
         c = caret(img, x, 100, t, dark)
         def acc_rgb(a, theme): return hexrgb(a) if a else ((0x60, 0xCD, 0xFF) if theme == 'dark' else (0x00, 0x5F, 0xB8))
         theme = 'dark' if dark > 0.5 else 'light'
         a_now = mix(acc_rgb(pacc, theme), acc_rgb(acc, theme), f)
         sel = 1
         label(img, title, val, t, i * beat, dark, prev=prev, swatch=a_now if title == 'Accent color' else None)
-        p = P(theme=theme, accent=a_now, scale=125, sel=sel)
+        p = P(theme=theme, accent=a_now, scale=125, sel=sel, font=fonts.get(val, F_UI))
         pim, g, k = render_panel(p)
         px, py, side = place(c, p, g, k, 'below')
         blit_panel(img, pim, k, (px, py), 1.0, 'none', side)
@@ -560,64 +565,134 @@ def stopwatch(img, x, y, f, text):
     if f > 0: d.rounded_rectangle([X(x), X(y), X(x + 150 * f), X(y + 6)], X(3), fill=(0x00, 0x5F, 0xB8, 255))
 
 def scene_timing():
-    """Time visible after the keys are released, Hide as soon as you start typing, Click a language."""
-    beats = [(0.0, 'delay', 300), (3.0, 'delay', 1500), (6.4, 'typing', 4000), (9.6, 'click', 300)]
+    """Time visible after the keys are released, Hide as soon as you start typing."""
+    beats = [(0.0, 'delay', 300), (3.0, 'delay', 1500), (6.4, 'typing', 4000)]
     def frame(t):
         img = backdrop(); window(img)
         bi = max(j for j, b in enumerate(beats) if t >= b[0]); t0, kind, delay = beats[bi]; tt = t - t0
         p = P(sel=(bi + 1) % 3)              # each Alt+Shift moves to the next language
         if kind == 'delay': label(img, 'Time visible after release', f'{delay} ms', t, t0, prev='300 ms' if bi == 1 else None)
-        elif kind == 'typing': label(img, 'Hide as soon as you start typing', 'On  (time visible 4 s)', t, t0)
-        else: label(img, 'Click a language to switch to it', 'On', t, t0)
+        else: label(img, 'Hide as soon as you start typing', 'On  (time visible 4 s)', t, t0)
         press, release = 0.6, 0.68               # a tap: held 100 ms (holdDelay) or more the mod shows the hold preview instead
-        alt_dn, sh_dn = press <= tt < release + 0.04, press + 0.05 <= tt < release
-        typed = ''
-        if kind == 'typing':
-            for j, ch in enumerate('and'):
-                if tt >= 2.0 + j * 0.22: typed += ch
+        typed = ''.join(ch for j, ch in enumerate('and') if kind == 'typing' and tt >= 2.0 + j * 0.22)
         x = text_line(img, 60, 100, 'Hello ')
         x2 = text_line(img, x, 100, typed) if typed else x
         c = caret(img, x2, 100, t)
-        kx = 60
-        kx += keycap(img, kx, H - 82, 'Alt', alt_dn) + 8
-        kx += keycap(img, kx, H - 82, 'Shift', sh_dn) + 26
+        kx = chord(img, press <= tt < release)
         if kind == 'typing':
             for j, ch in enumerate('AND'):
                 dn = 2.0 + j * 0.22 <= tt < 2.0 + j * 0.22 + 0.12
                 kx += keycap(img, kx, H - 82, ch, dn, w=40) + 6
-        # click beat: the pointer comes onto the panel (hovering keeps it open), clicks the third language, leaves
-        ptr = None; hover_until = None
-        if kind == 'click':
-            if tt >= 1.4 and tt < 2.0: p['sel'] = (bi + 1) % 3
-            if tt >= 2.0: p['sel'] = 2
-        pim, g, k = render_panel(p)
-        anchor = (x, c[1], c[2])
-        px, py, side = place(anchor, p, g, k, 'below', wa=(24, 60, W - 24, H - 100))
-        rows = g['rects']
-        if kind == 'click':
-            tx, ty = px + (rows[2][0] + 60) * k / S, py + (rows[2][1] + rows[2][3]) / 2 * k / S
-            sx, sy = 600, 330
-            mv = smooth(seg(tt, 1.0, 1.4)); back = smooth(seg(tt, 2.3, 2.8))
-            ptr = (lerp(lerp(sx, tx, mv), sx, back), lerp(lerp(sy, ty, mv), sy, back))
-            hover_until = 2.5                 # pointer off the panel from here: the timer starts
-        shown = tt >= release
-        if kind == 'typing': hide_at = 2.0
-        elif kind == 'click': hide_at = hover_until + delay / 1000
-        else: hide_at = release + delay / 1000
-        if shown:
-            out = tt >= hide_at
-            e = seg(tt, release, release + 0.2) if not out else 1 - seg(tt, hide_at, hide_at + 0.26)
-            blit_panel(img, pim, k, (px, py), e, 'slide', side, out=out)
-        start = hover_until if kind == 'click' else release
-        f = 1 - seg(tt, start, start + delay / 1000) if tt >= start else 1
-        if tt >= hide_at: f = 0
+        hide_at = 2.0 if kind == 'typing' else release + delay / 1000
+        popup(img, (x, c[1], c[2]), p, tt, release, hide_at)
+        f = 1 - seg(tt, release, release + delay / 1000) if tt < hide_at else 0
         stopwatch(img, 480, H - 64, f, f'time visible: {delay} ms' + ('  (typing cuts it short)' if kind == 'typing' else ''))
-        if kind == 'click' and 1.95 <= tt < 2.1:   # click ripple
-            r = 6 + 40 * seg(tt, 1.95, 2.1)
-            ImageDraw.Draw(img, 'RGBA').ellipse([X(ptr[0] - r), X(ptr[1] - r), X(ptr[0] + r), X(ptr[1] + r)], outline=(0x00, 0x5F, 0xB8, int(200 * (1 - seg(tt, 1.95, 2.1)))), width=X(2))
-        if ptr: pointer(img, *ptr)
         return finish(img)
-    return frame, 13.6
+    return frame, 9.6
+
+def chord(img, down, x=60):
+    """The Alt and Shift keycaps at the bottom of the window; returns the x after them."""
+    x += keycap(img, x, H - 82, 'Alt', down) + 8
+    return x + keycap(img, x, H - 82, 'Shift', down) + 26
+
+def popup(img, c, p, tt, show_at, hide_at, fin=0.2, fout=0.26, slide=8, wa=(24, 60, W - 24, H - 100), side='below'):
+    """The panel at caret c, fading in at show_at and out at hide_at; returns its place and geometry."""
+    pim, g, k = render_panel(p)
+    px, py, side = place(c, p, g, k, side, wa=wa)
+    if tt >= show_at:
+        out = tt >= hide_at
+        e = 1 - seg(tt, hide_at, hide_at + fout) if out else seg(tt, show_at, show_at + fin)
+        blit_panel(img, pim, k, (px, py), e, 'slide', side, out=out, slide=slide)
+    return px, py, g, k
+
+def scene_delays():
+    """Delay before appearing, Show while the language hotkey is held."""
+    beats = [(0.0, 'appear', 0), (2.6, 'appear', 600), (5.8, 'hold', 100), (9.0, 'hold', 700)]
+    def frame(t):
+        img = backdrop(); window(img)
+        bi = max(j for j, b in enumerate(beats) if t >= b[0]); t0, kind, delay = beats[bi]; tt = t - t0
+        prev = f'{beats[bi - 1][2]} ms' if bi % 2 else None
+        label(img, 'Delay before appearing' if kind == 'appear' else 'Show while the hotkey is held, after', f'{delay} ms', t, t0, prev=prev)
+        x = text_line(img, 60, 100, 'Hello ')
+        c = caret(img, x, 100, t)
+        press = 0.6
+        release = 0.68 if kind == 'appear' else 2.0
+        chord(img, press <= tt < release)
+        show = (release if kind == 'appear' else press) + delay / 1000
+        # held: the current language first, the new one when the keys are released and Windows switches
+        sel = (bi + (1 if kind == 'appear' or tt >= release else 0)) % 3
+        popup(img, c, P(sel=sel), tt, show, max(show, release) + 0.8)
+        start = show - delay / 1000
+        f = seg(tt, start, show) if tt >= start else 0
+        if tt > max(show, release) + 0.8: f = 0
+        stopwatch(img, 480, H - 64, f, f'waiting {delay} ms' + (' after the switch' if kind == 'appear' else ' with the keys held'))
+        return finish(img)
+    return frame, 12.2
+
+def scene_mouse():
+    """Let the mouse pass through the panel (on, off), Click a language to switch to it."""
+    beats = [(0.0, 'through'), (3.4, 'hover'), (7.6, 'click')]
+    def frame(t):
+        img = backdrop(); window(img)
+        bi = max(j for j, b in enumerate(beats) if t >= b[0]); t0, kind = beats[bi]; tt = t - t0
+        if kind == 'click': label(img, 'Click a language to switch to it', 'On', t, t0)
+        else: label(img, 'Let the mouse pass through the panel', 'On' if kind == 'through' else 'Off', t, t0, prev='On' if kind == 'hover' else None)
+        x = text_line(img, 60, 100, 'See you at 5')
+        c = caret(img, x, 100, t)
+        release, click = 0.68, 1.4
+        chord(img, 0.6 <= tt < release)
+        # a button of the app, partly under the panel
+        bx = (250, 186, 590, 232); hit = kind == 'through' and tt >= click
+        flash = hit and tt < click + 0.18
+        d = ImageDraw.Draw(img, 'RGBA')
+        d.rounded_rectangle([X(v) for v in bx], X(6), fill=(0x00, 0x3E, 0x7A, 255) if flash else (0x00, 0x5F, 0xB8, 255))
+        chip_text(img, bx[2] - 24, (bx[1] + bx[3]) / 2, 'Message sent' if hit else 'Send message', size=14, color=(255, 255, 255), anchor='rm')
+        # the pointer is already there when the panel opens; with pass-through off it keeps the panel open until it leaves
+        rest, away = (330, 208), (640, 300)
+        leave = {'through': 9, 'hover': 2.5, 'click': 2.3}[kind]
+        hide = release + 1.3 if kind == 'through' else leave + 0.12 + 0.3
+        sel = (bi + 1) % 3
+        if kind == 'click' and tt >= click: sel = 1
+        px, py, g, k = popup(img, c, P(sel=sel), tt, release, hide)
+        q = smooth(seg(tt, leave, leave + 0.4))
+        ptr = (lerp(rest[0], away[0], q), lerp(rest[1], away[1], q))
+        if click - 0.05 <= tt < click + 0.2:
+            f = seg(tt, click - 0.05, click + 0.2); rr = 6 + 26 * f
+            ImageDraw.Draw(img, 'RGBA').ellipse([X(ptr[0] - rr), X(ptr[1] - rr), X(ptr[0] + rr), X(ptr[1] + rr)], outline=(0xE3, 0x00, 0x8C, int(230 * (1 - f))), width=X(2.5))
+        pointer(img, *ptr)
+        note = ''
+        if tt >= click:
+            note = {'through': 'the click lands on the button under the panel',
+                    'hover': 'the click stops at the panel; it stays open while the pointer is on it' if tt < hide else '',
+                    'click': 'the click switches to that language'}[kind]
+        chip_text(img, W - 50, H - 63, note, size=13, anchor='rm')
+        return finish(img)
+    return frame, 11.2
+
+def scene_motion():
+    """Appear and disappear animation duration, Slide distance: the default next to a bigger value."""
+    phases = [('Appear animation duration', ('80 ms (default)', dict()), ('400 ms', dict(fin=0.4))),
+              ('Disappear animation duration', ('220 ms (default)', dict()), ('900 ms', dict(fout=0.9))),
+              ('Slide distance', ('8 px (default)', dict(fin=0.4)), ('40 px', dict(fin=0.4, slide=40)))]
+    cyc = 2.3
+    p = P(layout=False)
+    cw = (CARD[2] - CARD[0]) / 2 - 18
+    def frame(t):
+        img = backdrop(); window(img)
+        i = min(int(t // (cyc * 2)), len(phases) - 1); tt = (t - i * cyc * 2) % cyc
+        title, *cells = phases[i]
+        label(img, title, 'default and a bigger value' if i < 2 else 'default and a bigger value, appearing in 400 ms', t, i * cyc * 2)
+        d = ImageDraw.Draw(img, 'RGBA')
+        for j, (nm, kw) in enumerate(cells):
+            x0, y0 = CARD[0] + 14 + j * (cw + 8), CARD[1] + 58
+            cell = (x0, y0, x0 + cw, CARD[3] - 14)
+            d.rounded_rectangle([X(v) for v in cell], X(8), fill=(255, 255, 255, 255), outline=(0xE4, 0xE4, 0xE4, 255), width=X(1))
+            chip_text(img, x0 + 20, cell[3] - 22, nm, size=14, color=(0x33, 0x33, 0x33))
+            x = text_line(img, x0 + 24, y0 + 44, 'Hello ')
+            c = caret(img, x, y0 + 44, t)
+            popup(img, c, p, tt, 0.3, 1.2, wa=cell, **{'fin': 0.08, 'fout': 0.22, **kw})
+        return finish(img)
+    return frame, cyc * 2 * len(phases)
 
 # a simplified stand-in for Windows' own switcher flyout (bigger, with a footer link)
 def windows_flyout(img, x, y, e, sel=1):
@@ -706,6 +781,59 @@ def scene_switcher():
         return finish(img)
     return frame, beat * len(beats)
 
+def scene_cursor():
+    """Use UI Automation to find the text cursor, Remember the text cursor position in each window."""
+    beats = [('uia', True), ('uia', False), ('remember', False), ('remember', True)]
+    names = {'uia': 'Use UI Automation to find the text cursor', 'remember': 'Remember the text cursor position'}
+    beat = 3.0
+    card = (40, 50, W - 220, H - 60)
+    def notes(img):
+        window(img, card=card); chip_text(img, 60, 72, 'Notes', size=13)
+        text_line(img, 70, 126, 'Buy milk')
+    def chat(img):
+        window(img, card=card); chip_text(img, 60, 72, 'Chat', size=13)
+        d = ImageDraw.Draw(img, 'RGBA')
+        for x0, y0, w, txt, col in ((60, 108, 170, 'Are you coming?', (0xE9, 0xEC, 0xF1)), (350, 146, 170, 'Yes, at five', (0xD3, 0xE8, 0xFF))):
+            d.rounded_rectangle([X(x0), X(y0), X(x0 + w), X(y0 + 30)], X(12), fill=col + (255,))
+            chip_text(img, x0 + 14, y0 + 15, txt, size=13, color=(0x22, 0x22, 0x22))
+        d.line([X(card[0]), X(316), X(card[2]), X(316)], fill=(0xE0, 0xE0, 0xE0, 255), width=X(1))
+        return text_line(img, 60, 338, 'Bring the ')
+    def frame(t):
+        img = backdrop(); desktop(img)
+        i = min(int(t // beat), len(beats) - 1); tt = t - i * beat
+        kind, on = beats[i]
+        kx, off = W - 196, beat - 0.45
+        if kind == 'uia':
+            window(img, card=card); chip_text(img, 60, 72, 'Settings', size=13)
+            d = ImageDraw.Draw(img, 'RGBA')
+            d.rounded_rectangle([X(60), X(108), X(320), X(140)], X(5), fill=(255, 255, 255, 255), outline=(0xD0, 0xD0, 0xD0, 255), width=X(1))
+            d.line([X(62), X(140), X(318), X(140)], fill=(0x00, 0x5F, 0xB8, 255), width=X(2))
+            x = text_line(img, 72, 123, 'bluetooth', size=15)
+            c = caret(img, x, 123, t, h=20)
+            dn = 0.6 <= tt < off
+            if on: popup(img, c, P(), tt, 0.8, off, wa=(24, 40, W - 24, H - 48))
+            else: windows_flyout(img, W - 312, H - 40 - 3 * 58 - 56 - 12, seg(tt, 0.8, 1.0) if tt < off else 1 - seg(tt, off, off + 0.25))
+            kx += keycap(img, kx, 64, 'Win', dn) + 8; keycap(img, kx, 64, 'Space', 0.7 <= tt < 0.85, w=90)
+            note = ('found: the panel opens at the cursor', "not found in this app: Windows' own switcher")[not on]
+        else:
+            # Alt+Tab to the chat: such an app has no cursor until the first click or key
+            q = smooth(seg(tt, 0.7, 0.9))
+            if q < 1: notes(img)
+            if q > 0:
+                front = img.copy(); x = chat(front); img = Image.blend(img, front, q)
+                if on: popup(img, (x, 326, 350), P(layout=False), tt, 1.55, off, wa=(24, 40, W - 24, H - 48), side='above')
+            alt = 0.5 <= tt < 0.8 or 1.4 <= tt < 1.55
+            kx += keycap(img, kx, 64, 'Alt', alt) + 8
+            if tt < 1.15: keycap(img, kx, 64, 'Tab', 0.6 <= tt < 0.75)
+            else: keycap(img, kx, 64, 'Shift', 1.4 <= tt < 1.55)
+            note = ('No cursor until you type,|so no panel', 'The panel opens where|the cursor last was')[on]
+        label(img, names[kind], 'On' if on else 'Off', t, i * beat, prev=None if i % 2 == 0 else ('Off' if on else 'On'), x=24, y=24)
+        if kind == 'uia' and tt >= 0.8: chip_text(img, 60, H - 76, note, size=13)
+        if kind == 'remember' and tt >= 1.6:
+            for n, line in enumerate(note.split('|')): chip_text(img, W - 194, 126 + n * 18, line, size=13)
+        return finish(img)
+    return frame, beat * len(beats)
+
 def scene_modes():
     """Every display mode in use: two language switches each."""
     modes = [(('List direction', 'Vertical'), P()), (('List direction', 'Horizontal'), P(horizontal=True)),
@@ -736,82 +864,6 @@ def scene_modes():
         blit_panel(img, pim, k, (px, py), e, 'slide', side, out=tt >= beat - 0.42)
         return finish(img)
     return frame, beat * len(modes)
-
-def scene_hero(only_new=False):
-    """The README hero: typing English, Ukrainian, Japanese (with IME composition), back to English."""
-    base = P(native=True, only_new=only_new, name=not only_new, layout=not only_new)
-    # (time, event): text appears key by key; Alt+Shift switches; the panel hides on the first key
-    script = [('type', 'Hello ', 'Hello '), ('switch', 1), ('type', 'привіт ', 'ghbdsn '),
-              ('switch', 2), ('ime', 'こんにちは', 'konnichiha'), ('switch', 0), ('type', ' world', ' world')]
-    hold = 1.5                                   # visible time used here, so the panel is easy to see
-    ev, t = [], 0.6
-    for st in script:
-        if st[0] == 'switch': ev.append((t, 'switch', st[1])); t += 1.15
-        elif st[0] == 'type':
-            for j in range(len(st[1])): ev.append((t, 'char', st[1][:j + 1], st[2][j])); t += 0.11
-            t += 0.35
-        else:
-            kana = st[1]; roma = st[2]
-            steps = ['こ', 'こん', 'こんに', 'こんにち', 'こんにちは']
-            keys = ['ko', 'nn', 'ni', 'chi', 'ha']
-            for k, kk in zip(steps, keys): ev.append((t, 'comp', k, kk)); t += 0.11 * len(kk)
-            t += 0.25; ev.append((t, 'commit', kana, 'Enter')); t += 0.5
-    # backspace everything so the loop starts over from an empty line
-    full = ''.join(st[1] for st in script if st[0] != 'switch')
-    t += 0.9
-    for j in range(len(full) - 1, -1, -1): ev.append((t, 'bs', full[:j], 'Backspace')); t += 0.07
-    total = t + 0.6
-    def state(t):
-        text, comp, lang, shown_at, typed_after, key = '', None, 0, None, None, None
-        committed = ''
-        for e in ev:
-            if e[0] > t: break
-            if e[1] == 'switch': lang = e[2]; shown_at = e[0]; typed_after = None; key = ('Alt+Shift', e[0])
-            elif e[1] == 'char':
-                text = committed + e[2]
-                if e[2] and len(e[2]) == 1 and shown_at is not None and typed_after is None: typed_after = e[0]
-                key = (e[3], e[0])
-                if e[2] == script_end(e): committed = text
-            elif e[1] == 'comp':
-                comp = e[2]; key = (e[3], e[0])
-                if shown_at is not None and typed_after is None: typed_after = e[0]
-            elif e[1] == 'commit':
-                committed += e[2]; comp = None; text = committed; key = (e[3], e[0])
-            elif e[1] == 'bs':
-                committed = text = e[2]; key = (e[3], e[0])
-        return text if comp is None else committed, comp, lang, shown_at, typed_after, key
-    # words end when their last char is typed: remember the committed prefix
-    ends = set()
-    for st in script:
-        if st[0] == 'type': ends.add(st[1])
-    def script_end(e): return e[2] if e[2] in ends else None
-    def frame(t):
-        img = backdrop(); window(img)
-        text, comp, lang, shown_at, typed_after, key = state(t)
-        label(img, 'Language', ['English', 'Українська', '日本語'][lang], t, shown_at or 0,
-              prev=None if shown_at is None else ['English', 'Українська', '日本語'][(lang - 1) % 3])
-        full = text + (comp or '')
-        x = text_line(img, 60, 104, full, size=19, underline_from=len(text) if comp else None)
-        c = caret(img, x, 104, t, h=26, always=key is not None and t - key[1] < 0.5)
-        # keycaps of the key being pressed
-        if key and t - key[1] < 0.18:
-            kx = 60
-            for part in key[0].split('+'):
-                name = 'Space' if part == ' ' else (part if len(part) > 1 else part.upper())
-                kx += keycap(img, kx, H - 82, name, True) + 8
-        if shown_at is not None:
-            p = dict(base, sel=lang)
-            pim, g, k = render_panel(p)
-            anchor_x = c[0] if typed_after is None else anchor_x_at.get(shown_at, c[0])
-            anchor_x_at.setdefault(shown_at, c[0])
-            px, py, side = place((anchor_x_at[shown_at], c[1], c[2]), p, g, k, 'below')
-            hide_at = min(typed_after if typed_after else 1e9, shown_at + 0.2 + hold)
-            out = t >= hide_at
-            e = seg(t, shown_at, shown_at + 0.18) if not out else 1 - seg(t, hide_at, hide_at + 0.24)
-            blit_panel(img, pim, k, (px, py), e, 'slide', side, out=out)
-        return finish(img)
-    anchor_x_at = {}
-    return frame, total
 
 def make_styles():
     """assets/styles.png: every display style, light and dark (still image)."""
@@ -846,16 +898,13 @@ def make_styles():
     out.save(os.path.join(OUT, '..', 'styles.png'), optimize=True); print('styles.png', out.size)
 
 SCENES = dict(modes=scene_modes, placement=scene_placement, animation=scene_animation, parts=scene_parts,
-              shape=scene_shape, theme=scene_theme, spacing=scene_spacing, timing=scene_timing, switcher=scene_switcher)
+              shape=scene_shape, theme=scene_theme, spacing=scene_spacing, timing=scene_timing, switcher=scene_switcher,
+              delays=scene_delays, mouse=scene_mouse, motion=scene_motion, cursor=scene_cursor)
 
 if __name__ == '__main__':
-    names = sys.argv[1:] or list(SCENES) + ['styles', 'hero', 'hero-mac']
+    names = sys.argv[1:] or list(SCENES) + ['styles']
     for nm in names:
         if nm == 'styles': make_styles(); continue
-        if nm in ('hero', 'hero-mac'):
-            fn, dur = scene_hero(only_new=nm == 'hero-mac')
-            if os.environ.get('STILL'): fn(float(os.environ['STILL'])).save(os.path.join(OUT, f'_{nm}.png')); continue
-            write_gif(os.path.join('..', 'demo' if nm == 'hero' else 'demo-mac'), fn, dur, start=4.2); continue
         fn, dur = SCENES[nm]()
         fps = {'shape': 12, 'spacing': 12}.get(nm, FPS)   # whole-panel morphs: fewer frames, much smaller files
         if os.environ.get('STILL'):  # STILL=seconds -> one PNG for checking
