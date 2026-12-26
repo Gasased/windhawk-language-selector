@@ -98,7 +98,9 @@ The panel also stays open while you hold a key of your language hotkey (Shift, A
 
 <p align="center"><img src="assets/settings/switcher.gif" alt="Win+Space with each Windows' own switcher option, then a desktop without a text cursor: Windows' switcher in the corner, or this panel at the mouse pointer" width="760"><br><sub><i>Windows' own language switcher</i> (Win+Space in a text field), then the two no-cursor options on the desktop. Tags mark which panel is Windows' and which is this mod's.</sub></p>
 
-*Hide as soon as you start typing* and *Click a language to switch to it* are shown in the animation under [Timing and animation](#timing-and-animation).
+<p align="center"><img src="assets/settings/mouse.gif" alt="With the mouse passing through, a click lands on the Send button under the panel; with it off, the click stops at the panel, which stays open while the pointer is on it; with clicking on, the click selects Ukrainian" width="760"><br><sub><i>Let the mouse pass through the panel</i> on and off, then <i>Click a language to switch to it</i>.</sub></p>
+
+*Show only the new language* is shown under [Styles](#styles), *Hide as soon as you start typing* under [Timing and animation](#timing-and-animation).
 
 ### When there is no text cursor
 
@@ -109,12 +111,16 @@ Games, full-screen apps, the desktop and windows without a text field have no cu
 | If there's no text cursor, keep Windows' usual behavior | On | Only matters when *Windows' own language switcher* is *Hide it*. On: Windows' own switcher appears in its usual place for Win+Space or Alt held + Shift, and a quick Alt+Shift shows nothing. Off: nothing is shown at all, so Win+Space gives no visual feedback on the desktop or in apps without a cursor. |
 | If there's no text cursor, show this panel at the mouse pointer | Off | The panel opens at the mouse pointer instead. Takes priority over the setting above. |
 
+Both are at the end of the animation above, under [Behavior](#behavior).
+
 ### Finding the text cursor
 
 | Setting | Default | What it does |
 |---|---|---|
 | Use UI Automation to find the text cursor | On | Needed for modern apps (Settings, Microsoft Store apps, WinUI, WPF). It can make Chromium-based apps turn on their accessibility support, which costs a little memory; turn it off if you don't need it. |
 | Remember the text cursor position in each window | Off | For apps that hide their cursor right after you switch to them until you click or type, such as Telegram and other apps built with Qt. The panel goes where the cursor last was in that window, as long as the window hasn't moved or been resized. |
+
+<p align="center"><img src="assets/settings/cursor.gif" alt="The Settings search box: with UI Automation the panel opens at the cursor, without it Windows' own switcher opens in the corner. Then Alt+Tab to a chat app and Alt+Shift: no panel, and with the remember setting on the panel opens above the message box" width="760"><br><sub><i>Use UI Automation to find the text cursor</i> on and off in the Settings app, then <i>Remember the text cursor position in each window</i> off and on, right after Alt+Tab to a chat app.</sub></p>
 
 ### Placement
 
@@ -124,7 +130,7 @@ Games, full-screen apps, the desktop and windows without a text field have no cu
 | Horizontal offset (px) | 0 | Below or above: shifts the panel sideways (negative = left). Right or left: extra distance from the cursor. |
 | Vertical offset (px) | 4 | Below or above: extra distance from the cursor. Right or left: shifts the panel up or down. |
 
-<p align="center"><img src="assets/settings/placement.gif" alt="The panel appearing below, above, right and left of the cursor, the vertical offset growing the gap, then the panel flipping above when the cursor is at the bottom edge" width="760"><br><sub>Each placement, <i>Vertical offset</i> growing the gap to the cursor, and the automatic flip when there is no room (entries shown on one line here).</sub></p>
+<p align="center"><img src="assets/settings/placement.gif" alt="The panel appearing below, above, right and left of the cursor, the vertical offset growing the gap, the horizontal offset moving the panel sideways, then the panel flipping above when the cursor is at the bottom edge" width="760"><br><sub>Each placement, <i>Vertical offset</i> growing the gap to the cursor, <i>Horizontal offset</i> moving the panel sideways, and the automatic flip when there is no room (entries shown on one line here).</sub></p>
 
 ### Timing and animation
 
@@ -138,9 +144,13 @@ Games, full-screen apps, the desktop and windows without a text field have no cu
 | Disappear animation duration (ms) | 220 | Length of the disappear animation. |
 | Slide distance (px) | 8 | How far the panel slides in. |
 
-<p align="center"><img src="assets/settings/timing.gif" alt="Alt and Shift keys pressed; the panel stays 300 ms, then 1500 ms, then disappears as soon as a letter is typed; finally the pointer hovers the panel, which keeps it open, and clicks a language" width="760"><br><sub><i>Time visible after the keys are released</i>, <i>Hide as soon as you start typing</i> and <i>Click a language to switch to it</i>. The timer bar next to the keys is only for illustration.</sub></p>
+<p align="center"><img src="assets/settings/delays.gif" alt="A quick Alt+Shift with no delay and with a 600 ms delay, then Alt+Shift held: the panel with the current language appears after 100 ms, then after 700 ms, and moves to the new language on release" width="760"><br><sub><i>Delay before appearing</i> after a quick tap, then <i>Show while the language hotkey is held, after</i>. The bars are only for illustration, and the panel stays 800 ms here.</sub></p>
+
+<p align="center"><img src="assets/settings/timing.gif" alt="Alt and Shift keys pressed; the panel stays 300 ms, then 1500 ms, then disappears as soon as a letter is typed" width="760"><br><sub><i>Time visible after the keys are released</i> and <i>Hide as soon as you start typing</i>. The timer bar is only for illustration.</sub></p>
 
 <p align="center"><img src="assets/settings/animation.gif" alt="Four mini editors showing fade and slide, fade and zoom, fade, and no animation side by side" width="760"><br><sub>The four <i>Animation</i> styles, slowed down 2× and with the slide distance doubled so the motion is easy to see.</sub></p>
+
+<p align="center"><img src="assets/settings/motion.gif" alt="Two mini editors side by side, the default on the left: appearing in 80 and 400 ms, disappearing in 220 and 900 ms, sliding in from 8 and 40 px" width="760"><br><sub><i>Appear animation duration</i>, <i>Disappear animation duration</i> and <i>Slide distance</i>, the default next to a bigger value, at normal speed. For the slide distance both panels appear in 400 ms.</sub></p>
 
 ### Look
 
@@ -156,9 +166,11 @@ Games, full-screen apps, the desktop and windows without a text field have no cu
 | Accent color | empty | Color of the selection mark (list mode only), written exactly as `#RRGGBB` (for example `#FF8800`). Empty, or anything not in exactly that form, uses your Windows accent color. |
 | Font | Segoe UI Variable Text | Any installed font name. |
 
+*List direction* and *Reverse language order* are shown under [Styles](#styles).
+
 <p align="center"><img src="assets/settings/shape.gif" alt="Sliders for size, corner radius and opacity moving while the panel morphs, then the drop shadow switching off and on" width="760"><br><sub><i>Size</i>, <i>Corner radius</i>, <i>Opacity</i> (text behind shows through) and <i>Drop shadow</i>.</sub></p>
 
-<p align="center"><img src="assets/settings/theme.gif" alt="The panel and editor switching from light to dark theme, then the selection mark changing through orange, pink and green accent colors" width="760"><br><sub><i>Theme</i> and <i>Accent color</i> (shown at 125% size).</sub></p>
+<p align="center"><img src="assets/settings/theme.gif" alt="The panel and editor switching from light to dark theme, then the selection mark changing through orange, pink and green accent colors, then the panel in Georgia and Cascadia Mono" width="760"><br><sub><i>Theme</i>, <i>Accent color</i> and <i>Font</i> (shown at 125% size).</sub></p>
 
 ### What each entry shows
 
