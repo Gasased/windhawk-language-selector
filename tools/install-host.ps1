@@ -22,7 +22,8 @@ if (-not $Elevated) {
     if ($LASTEXITCODE) { throw "compile failed: $LASTEXITCODE" }
     Remove-Item $log -ErrorAction SilentlyContinue
     $args2 = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Id $Id -Dll `"$Dll`" -Elevated" + $(if ($OldId) { " -OldId $OldId" })
-    Start-Process pwsh -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList $args2
+    # Windows PowerShell, not pwsh: the Microsoft Store pwsh runs in a package container that can't create keys in HKLM
+    Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList $args2
     Get-Content $log
     return
 }
@@ -65,4 +66,7 @@ try {
             Remove-Item -ErrorAction SilentlyContinue
     }
     "installed $local $version ($name)" | Add-Content $log
-} catch { "FAILED: $_`n$($_.ScriptStackTrace)" | Add-Content $log }
+} catch {
+    "FAILED: $_`n$($_.ScriptStackTrace)" | Add-Content $log
+    if ($OldId -and (Test-Path "$old\Settings") -and -not (Test-Path "$key\Settings")) { Set-ItemProperty $old Disabled 0 -Type DWord; "the old mod is back on" | Add-Content $log }
+}
