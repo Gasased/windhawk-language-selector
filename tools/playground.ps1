@@ -28,7 +28,7 @@ $vb = 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe'
 $out = "$proj\shots\pg\$Run"
 New-Item -ItemType Directory -Force $out | Out-Null
 $cli = '& "C:\Program Files\Windhawk\windhawk-cli.exe"'
-$mod = 'local@mac-style-language-popup'
+$mod = 'local@inline-language-switcher'
 
 Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Primitives, System.Drawing.Common, System.Collections, System.Runtime.InteropServices, System.Runtime, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging;

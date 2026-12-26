@@ -1,10 +1,11 @@
 // ==WindhawkMod==
-// @id              mac-style-language-popup
-// @name            Mac-style Language Popup
-// @description     Shows the input language list next to the text cursor whenever the input language changes, like macOS
-// @version         0.3
+// @id              inline-language-switcher
+// @name            Inline Language Switcher
+// @description     Shows the input language switcher right at the text cursor instead of the corner of the screen, like macOS
+// @version         1.0
 // @author          Gasased
 // @include         explorer.exe
+// @architecture    x86-64
 // @compilerOptions -ld2d1 -ldwrite -ldwmapi -loleacc -lole32 -loleaut32 -luuid -lshcore -lshlwapi -lgdi32 -limm32
 // @license         MIT
 // @github          https://github.com/Gasased
@@ -13,28 +14,39 @@
 
 // ==WindhawkModReadme==
 /*
-# Mac-style Language Popup
+# Inline Language Switcher
 
 **The language switcher, right where you type.** Press Alt+Shift (or
 Win+Space) and a small panel shows your languages next to the text cursor,
 not in the corner of the screen.
 
-![Typing in three languages with the panel at the cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/main/assets/demo.gif)
+![Typing in three languages with the panel at the cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/demo.gif)
+
+## Why
+
+You switch the language and start typing. Which language did you get? Windows
+answers in the corner of the screen, away from the text.
+
+![The same keys without the mod and with it: a list in the corner, then a list at the text cursor](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/why.gif)
 
 - **At the text cursor** in Notepad, browsers, Electron apps, Telegram,
-  the Settings app and most other apps.
+  the Settings app, taskbar Search, Start and most other apps.
+- **Never a guess.** After Alt+Shift it shows the new language only once
+  Windows has really switched to it.
 - **Out of the way.** Hides a moment after you let go of the keys, or as
-  soon as you type.
+  soon as you type. Clicks go straight through it.
 - **One panel only.** Windows' own Win+Space switcher is hidden and this
   panel follows it.
 - **Looks like Windows 11.** Accent color, light and dark theme.
+
+![One switch each in a browser, Settings, taskbar search, Start and Notepad](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/everywhere.gif)
 
 ## Styles
 
 List or a single entry, vertical or horizontal, full names or just
 ENG / УКР / 日本語. Change it on the **Settings** tab.
 
-![All display styles in light and dark theme](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/main/assets/styles.png)
+![All display styles in light and dark theme](https://raw.githubusercontent.com/Gasased/windhawk-language-selector/@SHA@/assets/styles.png)
 
 ## No text cursor?
 
@@ -51,6 +63,15 @@ only find it from inside the app. To add such an app:
 2. Under **Custom process inclusion list**, add the app's file name, e.g.
    `Zed.exe` (one per line).
 3. Click **Save** and restart the app.
+
+## Similar mods
+
+- **Language Cursor** adds a badge with the current layout to the mouse
+  pointer or the caret. This mod shows the whole language list, and replaces
+  Windows' own Win+Space switcher instead of adding to it.
+- **Language Switcher Position** moves Windows' switcher to a fixed place on
+  the screen. This mod follows the text cursor, and also shows up for a quick
+  Alt+Shift, when Windows shows nothing.
 
 ## More
 
@@ -539,7 +560,7 @@ static bool CaretFromWin32(const GUITHREADINFO& gti, RECT* out) {
 // Apps that draw their own caret and expose it nowhere (Zed) still tell the IME
 // where it is. Inside those apps the mod hooks the IMM calls and leaves the
 // point on the window as a property, which works across processes.
-constexpr PCWSTR CARET_PROP = L"MacStyleLanguagePopup.Caret";
+constexpr PCWSTR CARET_PROP = L"InlineLanguageSwitcher.Caret";
 
 static HANDLE PackPoint(POINT p) {
     return (HANDLE)((1ull << 40) | (WORD)(short)p.x | ((UINT_PTR)(WORD)(short)p.y << 16));  // bit 40: never NULL
@@ -1574,7 +1595,7 @@ static DWORD WINAPI PopupThread(void*) {
     wc.lpfnWndProc = WndProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
-    wc.lpszClassName = L"MacStyleLanguagePopup";
+    wc.lpszClassName = L"InlineLanguageSwitcher";
     RegisterClassW(&wc);
     g_hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName,
                              L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, wc.hInstance, nullptr);
@@ -1649,7 +1670,7 @@ BOOL Wh_ModInit() {
     DWORD shellPid = 0;
     GetWindowThreadProcessId(GetShellWindow(), &shellPid);
     if (shellPid && shellPid != GetCurrentProcessId()) return TRUE;
-    g_mutex = CreateMutexW(nullptr, FALSE, L"Local\\MacStyleLanguagePopup");
+    g_mutex = CreateMutexW(nullptr, FALSE, L"Local\\InlineLanguageSwitcher");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(g_mutex);
         g_mutex = nullptr;

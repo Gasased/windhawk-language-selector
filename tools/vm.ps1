@@ -2,7 +2,7 @@
 #   .\tools\vm.ps1 run 'Get-WinUserLanguageList'      # run PS on the VM's interactive desktop
 #   .\tools\vm.ps1 run -File .\some.ps1
 #   .\tools\vm.ps1 gc 'Get-Process'                     # same via guestcontrol (no agent needed, not interactive, not admin)
-#   .\tools\vm.ps1 deploy                              # install mods\mac-style-language-popup.wh.cpp, logging -> vm-share\debug.log
+#   .\tools\vm.ps1 deploy                              # install mods\inline-language-switcher.wh.cpp, logging -> vm-share\debug.log
 #   .\tools\vm.ps1 shot flyout                        # -> shots\flyout.png
 #   .\tools\vm.ps1 keys win+space                      # chord, released after -HoldMs
 #   .\tools\vm.ps1 keys alt+shift -HoldMs 1500
@@ -48,7 +48,7 @@ Add-Type -Name M -Namespace W -MemberDefinition '[DllImport("user32.dll")] publi
     }
     'deploy' {
         # (re)install the mod from the share with logging on; Wh_Log lines land in vm-share\debug.log
-        $id = 'mac-style-language-popup'
+        $id = 'inline-language-switcher'
         & $PSCommandPath run -Timeout 300 -Arg @"
 `$c = 'C:\Program Files\Windhawk\windhawk-cli.exe'
 & `$c mod install --file \\VBoxSvr\project\mods\$id.wh.cpp 2>&1 | % { "`$_" }

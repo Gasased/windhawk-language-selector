@@ -7,7 +7,7 @@ direction) is a mod setting.
 
 ## Layout
 
-- `mods/mac-style-language-popup.wh.cpp` — the mod. Single file, Windhawk format
+- `mods/inline-language-switcher.wh.cpp` — the mod. Single file, Windhawk format
   (metadata / readme / settings blocks at the top). Settings block must stay
   Windhawk **1.7.3-compatible**: only `$name`, `$description`, `$options`
   (no 2.0 `$format`/`$min`/`$showIf`) — the user's PC runs 1.7.3. YAML gotcha:
@@ -30,21 +30,22 @@ direction) is a mod setting.
 - `tools/check.ps1` — compile-only check with the host's Windhawk clang (same flags as Windhawk; it is the
   1.7.3 install, so passing = builds on the user's PC). Also flags unquoted `: ` in settings values, which
   makes Windhawk reject the whole settings block.
-- `README.md` + `assets/` — user-facing README (reviewed by a critic agent for accuracy against the code: keep
-  settings tables in sync with the settings block) and its marketing kit: `demo.gif` (hero), `demo-mac.gif`,
-  `styles.png` (drawn by `tools/make-setting-gifs.py styles`). `tools/gif-poster.py`
-  puts a panel-visible frame first (static previews show frame 0).
-  `demo.gif` / `demo-mac.gif` are illustrations too now (`make-setting-gifs.py hero hero-mac`); `real-panel.png` is a
-  real VM screenshot. VirtualBox screen recording stopped capturing updates (frozen first frame) after the VM was
-  restored from `savestate`, and a cold boot didn't fix it; avoid savestate if recordings are needed.
+- `tools/install-host.ps1` — installs the mod into this PC's Windhawk 1.7.3 the way its *Compile Mod* button does (one UAC
+  prompt; keeps the user's settings, adds defaults for new ones). `-OldId` takes over a renamed mod's settings.
+- **Name**: Inline Language Switcher, id `inline-language-switcher` (approved by the user; was `mac-style-language-popup`
+  until 0.3). The id can't change once it's in the catalog.
+- **Catalog**: github.com/ramensoftware/windhawk-mods, one file per PR, `/ai-review` then `/ready-for-reviewer` in comments.
+  The images in the mod's readme block are archived once per URL, so they are linked by commit SHA: a new image needs a new SHA.
+- `README.md` + `assets/` — user-facing README (keep settings tables in sync with the settings block).
+  `demo.gif` (hero), `why.gif` (Windows' corner switcher vs the panel) and `everywhere.gif` are **real recordings**:
+  `tools/record.py` drives the VM and stamps frames and keys with one clock, `tools/make-demo-gifs.py` crops, zooms and
+  captions them. In the guest, click/move helpers must be per-monitor DPI aware or coordinates are off at 150%.
+  VirtualBox's hint bubbles cover the screen unless `GUI/SuppressMessages` has them (put the old value back after).
+  `styles.png` is drawn by `tools/make-setting-gifs.py styles`.
   `assets/settings/*.gif` (one per settings group, embedded in the README's Settings section) are not recordings:
   `tools/make-setting-gifs.py` redraws the panel with Pillow from the mod's geometry (row height, paddings, accent
   mark, PlaceNear, Render's slide/zoom/fade) and tweens setting values. Keep it in sync when panel drawing changes.
   `python tools/make-setting-gifs.py [scene]`; `STILL=<sec>` writes one PNG per scene for checking.
-  GIFs come from VirtualBox screen recording: `VBoxManage controlvm win11-langbar recording videores 1600 900`
-  (two numbers; at the default 1024x768 the video is garbled), `recording filename <path>.webm`, `recording start`
-  / `stop` (`on` only enables). The webm is TV-range: stretch levels when converting
-  (`colorlevels=rimin=0.0627:...:rimax=0.9216`) or it comes out grey. The VM has `nativeNames=1` set. VM languages: English, Ukrainian (Enhanced), Japanese (Microsoft IME; Russian was replaced).
 - `vm-share/` — scratch exchange dir (inbox/outbox, installers, test pages). Not source.
 - `shots/` — VM screenshots.
 
@@ -52,7 +53,7 @@ direction) is a mod setting.
 
 Injected into `explorer.exe` (one instance via a named mutex). Two parts, plus a tiny third in apps that
 draw their own caret (Zed; the user adds `Zed.exe` in Windhawk's Advanced tab, it is not in `@include`): there it only hooks `ImmSetCompositionWindow`/`ImmSetCandidateWindow`
-and stores the IME point as a window property (`MacStyleLanguagePopup.Caret`, read cross-process by explorer).
+and stores the IME point as a window property (`InlineLanguageSwitcher.Caret`, read cross-process by explorer).
 
 **A. Windows' own panel (Win+Space, holding Alt+Shift).** `InputSwitch.dll` (in
 explorer) shows it as a top-level `Shell_InputSwitchTopLevelWindow` on its own
@@ -140,7 +141,7 @@ Settings search (UIA), no-caret fallback, Win+Space native panel at caret,
 & VBoxManage controlvm win11-langbar-fast keyboardputscancode e0 5b 39 b9   # Win down + Space; release: e0 db
 .\tools\vm.ps1 shot test              # -> shots\test.png, then Read it
 Get-Content vm-share\debug.log -Tail 20
-.\tools\vm.ps1 run '& "C:\Program Files\Windhawk\windhawk-cli.exe" mod settings set local@mac-style-language-popup mode=compact'
+.\tools\vm.ps1 run '& "C:\Program Files\Windhawk\windhawk-cli.exe" mod settings set local@inline-language-switcher mode=compact'
 ```
 
 The popup is visible ~1.1 s and the VM is slow: take a burst of screenshots

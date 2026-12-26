@@ -1,6 +1,6 @@
 <div align="center">
 
-# Mac-style Language Popup
+# Inline Language Switcher
 
 **The Windows 11 input language switcher, right where you type.**
 
@@ -10,33 +10,36 @@ A [Windhawk](https://windhawk.net) mod. When you change the keyboard language, a
 ![Windhawk 1.7.3+](https://img.shields.io/badge/Windhawk-1.7.3%2B-3C3C3C)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-<img src="assets/demo.gif" alt="Typing Hello, then Alt+Shift: the language panel appears under the text cursor with Ukrainian selected, typing привіт hides it; Alt+Shift again shows 日本語 and Japanese is typed with the IME; Alt+Shift back to English and world" width="760">
+<img src="assets/demo.gif" alt="Typing Hello in Notepad, then Alt+Shift: the language panel appears under the text cursor with Ukrainian selected, and typing привіт hides it; Alt+Shift again picks Greek for γεια, and once more back to English for world" width="760">
 
-<sub>Alt+Shift through English → Ukrainian → Japanese → English while typing (illustration, drawn from the mod's own layout rules; visible time set to 1.5 s here and <i>Language names in their own language</i> on). The panel hides on the first keystroke.</sub>
+<sub>Recorded in Notepad: Alt+Shift through English → Ukrainian → Greek → English while typing. The panel goes away on the first keystroke.</sub>
 
 </div>
 
-<p align="center"><img src="assets/real-panel.png" alt="Real screenshot: the panel under the text cursor in Notepad on Windows 11 with English, Українська and 日本語, Japanese selected" width="510"><br><sub>The real thing: a screenshot of the mod in Notepad on Windows 11.</sub></p>
-
 ## Why
 
-On Windows the language indicator lives in the bottom-right corner of the taskbar. When you press Alt+Shift you have to look away from the text to check which language you got, or type a few letters and see. This mod puts the answer where your eyes already are:
+You switch the language and start typing. Which language did you get? Windows answers in the bottom-right corner of the screen, so you look away from the text, or type `ghbdsn` and find out. This mod puts the answer where your eyes already are.
 
-- **At the text cursor.** The panel opens right under the blinking cursor in most apps: Notepad, web browsers, Electron apps, Telegram, the Settings app, Zed (after a one-time setup) (see [Where it works](#where-it-works)).
-- **Out of the way.** It hides about a third of a second after you let go of the keys, or as soon as you start typing.
+<p align="center"><img src="assets/why.gif" alt="Win+Space twice in the same Notepad window. Windows 11: the language list opens in the bottom-right corner, far from the text. With the mod: the list opens right under the text cursor" width="760"><br><sub>The same keys in the same window, recorded without the mod and with it. Only the captions, key labels and the arrow are added.</sub></p>
+
+- **At the text cursor.** The panel opens right under the blinking cursor in most apps: Notepad, web browsers, Electron apps, Telegram, the Settings app, taskbar Search and Start, Zed (after a one-time setup) (see [Where it works](#where-it-works)).
+- **Never a guess.** After Alt+Shift the panel shows the new language only once Windows has really switched. If an app gets in the way of Alt+Shift and nothing changed, the panel doesn't pretend it did.
+- **Out of the way.** It hides about a third of a second after you let go of the keys, or as soon as you start typing. Clicks go straight through it.
 - **One panel only.** Windows' own Win+Space switcher is hidden by default and this panel follows it, so you never see two lists.
 - **Looks like Windows 11.** Rounded corners, a soft shadow, your accent color, light and dark theme.
 - **Your way.** List or a single entry, vertical or horizontal, full names or just ENG / УКР / 日本語, placement, size, timing and animation are all settings.
+
+## The same panel everywhere
+
+<p align="center"><img src="assets/everywhere.gif" alt="Alt+Shift in a browser, the Settings search box, taskbar search, the Start menu and Notepad: each time the panel opens at the text cursor" width="760"><br><sub>One Alt+Shift each, recorded in a browser, Settings, taskbar search, the Start menu and Notepad. When there is no room below the cursor, the panel opens above it. Details in <a href="#where-it-works">Where it works</a>.</sub></p>
+
+<sub>In the three recordings above <i>Language names in their own language</i> is on and the panel stays 0.7 s (0.3 s by default) so it's easier to see.</sub>
 
 ## Styles
 
 Pick the full list or only the language you switched to (the macOS way), and how much text each entry shows.
 
 <div align="center">
-<img src="assets/demo-mac.gif" alt="Only-the-new-language mode with codes only: a small box with the language code appears under the cursor on each switch" width="760">
-
-<sub>"Show only the new language" plus codes only: a tiny box like on a Mac (illustration).</sub>
-
 <img src="assets/settings/modes.gif" alt="Seven display modes in use, two language switches each: vertical list, horizontal list, codes only, codes only horizontal, only the new language, only the new language as a code, and reversed order" width="760">
 
 <sub>Every display mode, two switches each (illustration). Set them with <i>List direction</i>, <i>Show only the new language</i>, <i>Reverse language order</i> and the <i>What each entry shows</i> settings.</sub>
@@ -48,11 +51,11 @@ Pick the full list or only the language you switched to (the macOS way), and how
 
 ## Install
 
-The mod is not in the Windhawk catalog yet, so it is installed as a local mod. It takes about a minute.
+The mod is on its way to the Windhawk catalog. Until it's there, install it as a local mod. It takes about a minute.
 
 1. Install [Windhawk](https://windhawk.net) (version 1.7.3 or newer) and open it.
 2. On Windhawk's home page click **Create a New Mod**. An editor opens with sample code.
-3. Open [`mods/mac-style-language-popup.wh.cpp`](mods/mac-style-language-popup.wh.cpp) on GitHub (<https://github.com/Gasased/windhawk-language-selector>) and click the **Copy raw file** button (top right of the file view). Back in Windhawk, select everything in the editor (Ctrl+A) and paste (Ctrl+V).
+3. Open [`mods/inline-language-switcher.wh.cpp`](mods/inline-language-switcher.wh.cpp) on GitHub (<https://github.com/Gasased/windhawk-language-selector>) and click the **Copy raw file** button (top right of the file view). Back in Windhawk, select everything in the editor (Ctrl+A) and paste (Ctrl+V).
 4. Click **Compile Mod**, then **Exit Editing Mode**.
 
 The mod starts right away, no restart or sign-out needed. Open it in Windhawk and go to the **Settings** tab to change how it looks and behaves. To remove it, disable or delete it on the same page.
@@ -64,7 +67,7 @@ Nothing to learn. Switch languages the way you already do:
 | You press | What you see |
 |---|---|
 | Your language hotkey, **Alt+Shift** or **Ctrl+Shift** (a quick tap) | The panel appears at the cursor with the new language highlighted, then hides. |
-| Your language hotkey **held** for a moment | A preview of the language you are about to switch to. Release to switch. |
+| Your language hotkey **held** for a moment | The panel with the current language. It moves to the new one when you release the keys and Windows switches. |
 | **Shift held, Alt tapped** several times (or the other way round) | The panel stays open while you step through the languages and hides after you let go. |
 | **Win+Space** | Windows' own switcher stays hidden; this panel shows its selection as you press Space (with the default *Hide it*; see [When there is no text cursor](#when-there-is-no-text-cursor) for windows without a cursor). |
 | Any other shortcut or tool that switches the language while you stay in the app | The panel appears at the cursor a moment after the switch. |
@@ -193,6 +196,7 @@ The mod looks for the text cursor in several ways, one after another, so it cove
 | Classic Windows apps (Notepad, WordPad-style editors, dialogs) | Standard Windows caret | Notepad |
 | Chrome, Edge, Firefox, Electron apps (VS Code, Discord, Slack…) | Accessibility caret | Edge web pages and address bar |
 | Settings, Microsoft Store apps, WinUI and WPF apps | UI Automation | Settings search box |
+| Taskbar Search and the Start menu | Accessibility caret or UI Automation; the panel is moved into a higher window layer so it isn't hidden behind them | Both |
 | Telegram and other Qt apps | Standard Windows caret (plus the *remember* setting right after Alt+Tab) | Telegram |
 | Zed | Reads the position Zed reports to the keyboard input system. Needs `Zed.exe` added to the mod's process list, see below | Zed |
 
@@ -202,7 +206,7 @@ Some apps draw their own cursor and report it nowhere Windows can see; the mod c
 
 - **Windows 11.** Developed and tested on builds 26200 (25H2) and 26300 (Insider). Older Windows 11 versions (22H2, 23H2, 24H2) have not been tested. Windows 10 is not supported: it is untested, and the default font (Segoe UI Variable) doesn't exist there, so text falls back to another font. Hiding Windows' own Win+Space switcher relies on how Windows positions it; if on your system it still shows up in the corner next to this panel, set *Windows' own language switcher* to *Show it too, where Windows puts it*.
 - **Windhawk 1.7.3 or newer.**
-- Tested with English, Ukrainian, Russian and Japanese (switching and display; typing through the Japanese IME not tested), at 100% and 150% display scaling, and on a multi-monitor setup (the panel follows the scaling of the monitor the cursor is on).
+- Tested with English, Ukrainian, Russian, Greek and Japanese (switching and display; typing through the Japanese IME not tested), at 100% and 150% display scaling, and on a multi-monitor setup (the panel follows the scaling of the monitor the cursor is on).
 
 ## Troubleshooting
 
@@ -218,11 +222,12 @@ Some apps draw their own cursor and report it nowhere Windows can see; the mod c
 
 - After a page navigation, Chromium-based browsers sometimes report the old cursor position for a moment, so the panel can open where the cursor used to be.
 - Apps running as administrator may not let the mod read their cursor, and then you get the no-cursor behavior. This has not been tested.
+- Showing the panel above Search and Start relies on an undocumented Windows function. If a Windows update changes it, the panel opens behind them again; everything else keeps working.
 - Games and full-screen apps get no special handling; they usually have no text cursor, so the no-cursor settings apply.
 
 ## How it works
 
-The mod runs inside Windows Explorer. It notices a language change by watching the keyboard layout of the focused window (and the Alt+Shift / Ctrl+Shift keys themselves, so it can react before the app catches up), finds the text cursor, and draws its own small window there with Direct2D. Windows' own switcher is moved off screen when hidden; the mod reads its selection through UI Automation so the panel can mirror it. In apps added to its process list (Zed) it additionally hooks the two functions Zed uses to tell the input system where the cursor is.
+The mod runs inside Windows Explorer. It notices a language change by watching the keyboard layout of the focused window (and the Alt+Shift / Ctrl+Shift keys themselves, so it can look for the change right after you let go), finds the text cursor, and draws its own small window there with Direct2D. Windows' own switcher is moved off screen when hidden; the mod reads its selection through UI Automation so the panel can mirror it. In apps added to its process list (Zed) it additionally hooks the two functions Zed uses to tell the input system where the cursor is.
 
 It does not use the network and never records or sends what you type. To spot the language hotkey and the start of typing, it checks which keys are down (not what they type) about 20 times a second, and 100 times a second while the language hotkey is held.
 
