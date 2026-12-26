@@ -1076,12 +1076,28 @@ static bool FlyoutShowing() {
            !(SUCCEEDED(DwmGetWindowAttribute(f, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked);
 }
 
+// Opened by clicking the language indicator on the taskbar: pointer over a taskbar
+// and no hotkey key held (Win+Space / Alt+Shift hold always have one down).
+static bool OpenedFromTaskbar() {
+    for (int vk : {VK_LWIN, VK_RWIN, VK_SHIFT, VK_MENU, VK_CONTROL})
+        if (GetAsyncKeyState(vk) & 0x8000) return false;
+    POINT pt;
+    wchar_t cls[40];
+    HWND w = GetCursorPos(&pt) ? GetAncestor(WindowFromPoint(pt), GA_ROOT) : nullptr;
+    return w && GetClassNameW(w, cls, ARRAYSIZE(cls)) &&
+           (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"));
+}
+
 using SetWindowPos_t = decltype(&SetWindowPos);
 static SetWindowPos_t SetWindowPos_Original;
 
 static BOOL WINAPI SetWindowPos_Hook(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags) {
     if (IsFlyout(hwnd)) Wh_Log(L"flyout SetWindowPos %d,%d %dx%d flags=%X", x, y, cx, cy, flags);
-    if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default && IsFlyout(hwnd)) {
+    if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default && IsFlyout(hwnd) &&
+        OpenedFromTaskbar()) {
+        g_flyoutClassic = true;  // don't mirror its selection in our panel
+        Wh_Log(L"native panel left in place: opened from the taskbar");
+    } else if (!(flags & SWP_NOMOVE) && g_s.nativePanel != NativePanel::Default && IsFlyout(hwnd)) {
         if (g_s.nativePanel == NativePanel::Hide) {
             // No text cursor (and no mouse-pointer option) + "keep Windows' usual
             // behavior": leave Windows' switcher where it is and stay out of the way.
