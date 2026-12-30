@@ -99,6 +99,9 @@ All settings, with animated examples:
   - horizontal: Horizontal
 - reverseOrder: false
   $name: Reverse language order
+- languageFilter: ""
+  $name: Languages to show
+  $description: "Comma-separated ordered rules: hkl=0000000004090204, langid=0422, tag=ja-JP. Matching layouts are grouped in rule order; layouts matching multiple rules appear only once. Empty = show all languages"
 - placement: below
   $name: Placement relative to the text cursor
   $description: Flips to the opposite side automatically when there is no room
@@ -228,6 +231,14 @@ enum class NativePanel { Caret, Hide, Default };
 struct {
     NativePanel nativePanel;
     bool onlyNew, codesOnly, horizontal, reverseOrder;
+    bool languageFilterEnabled;
+    struct LanguageFilterRule {
+        enum class Type { Hkl, LangId, Tag } type;
+        UINT_PTR hkl = 0;
+        LANGID langid = 0;
+        std::wstring tag;
+    };
+    std::vector<LanguageFilterRule> languageFilter;
     Placement placement;
     int offsetX, offsetY;
     bool noCursorClassic, noCursorMouse;
@@ -255,6 +266,52 @@ static void LoadSettings() {
     g_s.onlyNew = Wh_GetIntSetting(L"onlyNewLanguage");
     g_s.horizontal = is(L"orientation", L"horizontal");
     g_s.reverseOrder = Wh_GetIntSetting(L"reverseOrder");
+
+    // Each comma-separated rule is an independent inclusion match (OR semantics).
+    // Keep the full HKL so distinct layouts sharing a LANGID remain distinguishable.
+    std::wstring filter = StrSetting(L"languageFilter");
+    g_s.languageFilterEnabled = filter.find_first_not_of(L" \t\r\n") != std::wstring::npos;
+    g_s.languageFilter.clear();
+    size_t start = 0;
+    while (start < filter.size()) {
+        size_t end = filter.find(L',', start);
+        if (end == std::wstring::npos) end = filter.size();
+        std::wstring token = filter.substr(start, end - start);
+        size_t first = token.find_first_not_of(L" \t\r\n");
+        size_t last = token.find_last_not_of(L" \t\r\n");
+        if (first != std::wstring::npos) {
+            token = token.substr(first, last - first + 1);
+            size_t equals = token.find(L'=');
+            if (equals != std::wstring::npos) {
+                std::wstring key = token.substr(0, equals);
+                std::wstring value = token.substr(equals + 1);
+                size_t valueFirst = value.find_first_not_of(L" \t\r\n");
+                size_t valueLast = value.find_last_not_of(L" \t\r\n");
+                value = valueFirst == std::wstring::npos ? L"" : value.substr(valueFirst, valueLast - valueFirst + 1);
+                decltype(g_s)::LanguageFilterRule rule{};
+                if (!_wcsicmp(key.c_str(), L"hkl") || !_wcsicmp(key.c_str(), L"langid")) {
+                    wchar_t* parsedEnd = nullptr;
+                    unsigned long long number = value.empty() ? 0 : wcstoull(value.c_str(), &parsedEnd, 16);
+                    bool valid = !value.empty() && parsedEnd != value.c_str() && parsedEnd && !*parsedEnd;
+                    if (valid && !_wcsicmp(key.c_str(), L"hkl") && number <= (unsigned long long)(UINT_PTR)~(UINT_PTR)0) {
+                        rule.type = decltype(g_s)::LanguageFilterRule::Type::Hkl;
+                        rule.hkl = (UINT_PTR)number;
+                        g_s.languageFilter.push_back(rule);
+                    } else if (valid && !_wcsicmp(key.c_str(), L"langid") && number <= 0xFFFF) {
+                        rule.type = decltype(g_s)::LanguageFilterRule::Type::LangId;
+                        rule.langid = (LANGID)number;
+                        g_s.languageFilter.push_back(rule);
+                    }
+                } else if (!_wcsicmp(key.c_str(), L"tag") && !value.empty()) {
+                    rule.type = decltype(g_s)::LanguageFilterRule::Type::Tag;
+                    rule.tag = value;
+                    g_s.languageFilter.push_back(rule);
+                }
+            }
+        }
+        start = end + 1;
+    }
+
     std::wstring p = StrSetting(L"placement");
     g_s.placement = p == L"above" ? Placement::Above
                     : p == L"right" ? Placement::Right
@@ -760,33 +817,90 @@ static void EnsureFormats() {
     g_fSub = MakeFormat(12, DWRITE_FONT_WEIGHT_NORMAL);
 }
 
-// Installed layouts in the Settings language order (= the order Windows' switcher uses).
+// GetKeyboardLayoutList returns the actual installed input-layout sequence
+// used by the language switcher. Preserve it exactly: sorting by language tag
+// collapses distinct layouts for the same language and destroys positions such
+// as 1,4,5 (for example, three English layouts followed by Ukrainian/Japanese).
 static std::vector<HKL> OrderedLayouts() {
-    EnsureFormats();
     HKL list[64];
     int n = GetKeyboardLayoutList(ARRAYSIZE(list), list);
-    std::vector<LangItem*> items;
-    for (int i = 0; i < n; i++) items.push_back(CachedItem(list[i]));
-    std::stable_sort(items.begin(), items.end(), [](auto a, auto b) { return a->order < b->order; });
-    std::vector<HKL> out;
-    for (auto it : items) out.push_back(it->hkl);
-    return out;
+    return std::vector<HKL>(list, list + (n > 0 ? n : 0));
+}
+
+// Test whether a layout matches one filter rule.
+static bool LayoutMatchesRule(HKL hkl, const decltype(g_s)::LanguageFilterRule& rule) {
+    LANGID langid = LOWORD((UINT_PTR)hkl);
+    switch (rule.type) {
+        case decltype(g_s)::LanguageFilterRule::Type::Hkl:
+            return (UINT_PTR)hkl == rule.hkl;
+        case decltype(g_s)::LanguageFilterRule::Type::LangId:
+            return langid == rule.langid;
+        case decltype(g_s)::LanguageFilterRule::Type::Tag: {
+            int ignoredOrder = 0;
+            std::wstring tag = UserLanguageTag(langid, &ignoredOrder);
+            return !_wcsicmp(tag.c_str(), rule.tag.c_str());
+        }
+    }
+    return false;
+}
+
+// Return layouts in filter-rule order. A rule can match multiple layouts;
+// their original Windows order is preserved within that rule. A layout that
+// matches more than one rule is emitted only at its first matching rule.
+static std::vector<HKL> FilteredOrderedLayouts(const std::vector<HKL>& layouts) {
+    if (!g_s.languageFilterEnabled) return layouts;
+
+    std::vector<HKL> ordered;
+    ordered.reserve(layouts.size());
+    for (const auto& rule : g_s.languageFilter) {
+        for (HKL hkl : layouts) {
+            if (LayoutMatchesRule(hkl, rule) &&
+                std::find(ordered.begin(), ordered.end(), hkl) == ordered.end()) {
+                ordered.push_back(hkl);
+            }
+        }
+    }
+    return ordered;
+}
+
+static bool IncludeLayout(const std::vector<HKL>& layouts, size_t index) {
+    if (index >= layouts.size()) return false;
+    if (!g_s.languageFilterEnabled) return true;
+    for (const auto& rule : g_s.languageFilter)
+        if (LayoutMatchesRule(layouts[index], rule)) return true;
+    return false;
+}
+
+static int LayoutIndex(const std::vector<HKL>& layouts, HKL hkl) {
+    auto it = std::find(layouts.begin(), layouts.end(), hkl);
+    return it == layouts.end() ? -1 : (int)(it - layouts.begin());
+}
+
+// Advance through the user-defined filtered order, wrapping at either end.
+static HKL NextIncludedLayout(const std::vector<HKL>& ordered, HKL current, int direction) {
+    if (ordered.empty()) return current;
+    int index = LayoutIndex(ordered, current);
+    if (index < 0) return direction >= 0 ? ordered.front() : ordered.back();
+    int next = (index + (direction >= 0 ? 1 : -1) + (int)ordered.size()) % (int)ordered.size();
+    return ordered[next];
 }
 
 static void BuildItems() {
     g_items.clear();
     EnsureFormats();
+    std::vector<HKL> layouts = FilteredOrderedLayouts(OrderedLayouts());
     if (g_s.onlyNew) {
-        g_items.push_back(*CachedItem(g_current));
+        if (std::find(layouts.begin(), layouts.end(), g_current) != layouts.end())
+            g_items.push_back(*CachedItem(g_current));
     } else {
-        for (HKL h : OrderedLayouts()) g_items.push_back(*CachedItem(h));
+        for (HKL hkl : layouts) g_items.push_back(*CachedItem(hkl));
         if (g_s.reverseOrder) std::reverse(g_items.begin(), g_items.end());
     }
-    // Only-new-language mode is sized for the widest language, so the panel keeps
-    // its size and spot while you press through them.
+    // Only-new-language mode is sized for the widest language that survives the
+    // filter, so the panel keeps its size and spot while switching among them.
     std::vector<LangItem> sizing = g_items;
     if (g_s.onlyNew)
-        for (HKL h : OrderedLayouts()) sizing.push_back(*CachedItem(h));
+        for (HKL hkl : layouts) sizing.push_back(*CachedItem(hkl));
     g_abbrCol = 0;
     g_codeCol = 0;
     for (auto& it : sizing) g_abbrCol = max(g_abbrCol, it.abbrW), g_codeCol = max(g_codeCol, it.codeW);
@@ -1280,7 +1394,12 @@ static int FlyoutSelection(IUIAutomation* uia) {
         BSTR id = nullptr;
         sel->get_CurrentAutomationId(&id);
         PCWSTR n = id && wcsstr(id, L"InputSwitcherItem_") ? wcsrchr(id, L'_') + 1 : nullptr;
-        if (n) idx = _wtoi(n);
+        // The switcher item suffix is a 1-based position in the Windows
+        // language list; convert it to the zero-based index used by vectors.
+        if (n) {
+            int position = _wtoi(n);
+            if (position > 0) idx = position - 1;
+        }
         SysFreeString(id);
     }
     if (sel) sel->Release();
@@ -1294,6 +1413,10 @@ static int FlyoutSelection(IUIAutomation* uia) {
 // from a separate MTA thread, with UIA timeouts, which posts the answer back.
 static HANDLE g_selThread, g_selWake;
 static std::atomic<bool> g_selQuit;
+// Coalesce UIA updates: the popup thread should always consume the newest
+// selection, rather than rendering several already-queued intermediate ones.
+static std::atomic<int> g_selLatest{-1};
+static std::atomic<bool> g_selMessagePending{false};
 
 static DWORD WINAPI SelectionThread(void*) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -1303,7 +1426,30 @@ static DWORD WINAPI SelectionThread(void*) {
     while (WaitForSingleObject(g_selWake, INFINITE) == WAIT_OBJECT_0 && !g_selQuit) {
         int i = -1;  // just opened: its list may take a moment to fill
         for (int n = 0; n < 20 && !g_selQuit && (i = FlyoutSelection(uia)) < 0; n++) Sleep(10);
-        if (i >= 0) PostMessageW(g_hwnd, WM_APP_FLYOUT_SEL, i, 0);
+        if (i < 0 || g_selQuit) continue;
+
+        // UIA can expose an intermediate selection while the shell processes
+        // one modifier-key press. Require the same item to survive a 100 ms
+        // settling window; abort immediately if any sample changes.
+        bool stable = true;
+        for (int n = 0; n < 5 && !g_selQuit; n++) {
+            Sleep(20);
+            if (FlyoutSelection(uia) != i) {
+                stable = false;
+                break;
+            }
+        }
+        if (!stable || g_selQuit) continue;
+        Wh_Log(L"native flyout stable selection: language-position=%d", i + 1);
+
+        // Do not queue one window message per UIA observation. If the popup
+        // thread is busy, replace the pending value with the newest stable
+        // selection and let its single queued message consume that value.
+        g_selLatest.store(i, std::memory_order_release);
+        if (!g_selMessagePending.exchange(true, std::memory_order_acq_rel)) {
+            if (!PostMessageW(g_hwnd, WM_APP_FLYOUT_SEL, 0, 0))
+                g_selMessagePending.store(false, std::memory_order_release);
+        }
     }
     if (uia) uia->Release();
     CoUninitialize();
@@ -1313,17 +1459,21 @@ static DWORD WINAPI SelectionThread(void*) {
 // The panel shows what Windows' switcher has selected, but the switch itself only
 // happens on release. If it doesn't, Poll() takes the preview back.
 static bool g_previewing;
+static HKL g_pendingFilteredHkl;
+static ULONGLONG g_pendingFilteredUntil;
 
-// Windows' switcher (open off-screen) has entry i selected: show that in this
-// panel instead, and keep the panel up for as long as the switcher is open.
-static void OnFlyoutSelection(int i) {
-    if (g_flyoutClassic) return;
-    if (GetTickCount64() - g_flyoutSeenAt > 200) return;  // stale: switcher already closed
-    auto list = OrderedLayouts();
-    if (i >= (int)list.size()) return;
-    g_previewing = list[i] != g_lastHkl;
-    if (list[i] != g_current || g_state == State::Hidden || g_state == State::Out) {
-        g_current = list[i];
+// Intentionally do not preview the UIA selection. Windows' switcher can expose
+// transient or stale SelectionItemIsSelected values while processing a single
+// modifier-key press. Rendering those values makes the panel appear to switch
+// twice even when Windows commits only one layout. Poll() is the single source
+// of truth: it reacts to the committed HKL and applies the filter once.
+static void OnFlyoutSelection(int) {
+    // Keep the panel visible while the native switcher is held, but show only
+    // the currently committed layout. UIA snapshots must never drive selection.
+    if (!g_lastHkl) return;
+    g_previewing = false;
+    if (g_current != g_lastHkl || g_state == State::Hidden || g_state == State::Out) {
+        g_current = g_lastHkl;
         RequestShow();
     } else {
         StartHideTimer();
@@ -1396,6 +1546,10 @@ static void WatchChord(ULONGLONG now) {
     if (!g_chordSpoiled) g_confirmUntil = now + 400;
     g_chordSince = 0;
     g_chordSpoiled = false;
+    if (g_chordShown) {
+        g_chordShown = false;
+        StartHideTimer();
+    }
 }
 
 // A key going down while the panel is up (outside the language hotkey and
@@ -1453,15 +1607,90 @@ static void Poll() {
     HKL before = seen;
     seen = hkl;
     if (hkl != before) {
+        // A filtered switch is applied asynchronously with WM_INPUTLANGCHANGEREQUEST.
+        // Its resulting HKL change is a correction, not another user hotkey press.
+        // Ignore intermediate layouts until the requested HKL commits (or times out);
+        // otherwise each correction is interpreted as another cycle step, causing
+        // rapid oscillation and repeatedly reopening the panel.
+        if (g_pendingFilteredHkl && now <= g_pendingFilteredUntil) {
+            if (hkl == g_pendingFilteredHkl) {
+                Wh_Log(L"filtered switch committed: %p", hkl);
+                g_pendingFilteredHkl = nullptr;
+                g_pendingFilteredUntil = 0;
+                g_current = hkl;
+                g_previewing = false;
+                StartHideTimer();
+            }
+            return;
+        }
+        if (g_pendingFilteredHkl) {
+            Wh_Log(L"filtered switch timed out: requested=%p observed=%p", g_pendingFilteredHkl, hkl);
+            g_pendingFilteredHkl = nullptr;
+            g_pendingFilteredUntil = 0;
+        }
         // Right after a focus change it's the window's or thread's own layout catching up, not a user switch.
         // Except that the hotkey itself can move the focus between threads of one window.
-        bool asked = now < g_confirmUntil || now - g_flyoutSeenAt < 500;
-        bool user = before && now - g_fgChangedAt >= 300 && (asked || now - g_tidChangedAt >= 300);
+        // Treat the chord-release confirmation as a one-shot token. The previous
+        // fallback (a stable thread for 300 ms) classified every subsequent HKL
+        // change on that thread as another user switch. When the filter redirected
+        // Windows to an allowed HKL, that correction then triggered another cycle
+        // step even though no key was pressed.
+        bool chordConfirmed = now < g_confirmUntil;
+        if (chordConfirmed) g_confirmUntil = 0;
+        bool nativeSwitcherConfirmed = now - g_flyoutSeenAt < 500;
+        bool user = before && now - g_fgChangedAt >= 300 &&
+                    (chordConfirmed || nativeSwitcherConfirmed);
         // Windows' panel was on screen for this switch (it commits on key release):
         // don't show a second one, unless that panel is hidden by this mod.
         bool windows = (g_s.nativePanel != NativePanel::Hide || g_flyoutClassic) && now - g_flyoutSeenAt < 500;
         Wh_Log(L"layout %p -> %p, fg %p tid %u, user=%d windows=%d", before, hkl, fg, tid, user, windows);
-        if (user && !windows) {
+        if (user && g_s.languageFilterEnabled) {
+            auto nativeLayouts = OrderedLayouts();
+            auto layouts = FilteredOrderedLayouts(nativeLayouts);
+            for (size_t i = 0; i < nativeLayouts.size(); ++i) {
+                int mappedOrder = -1;
+                std::wstring tag = UserLanguageTag(LOWORD((UINT_PTR)nativeLayouts[i]), &mappedOrder);
+                Wh_Log(L"layout map: native-position=%u hkl=%016llX langid=%04X tag-language-order=%d tag=%s filter-included=%d",
+                       (unsigned)i + 1, (unsigned long long)(UINT_PTR)nativeLayouts[i],
+                       LOWORD((UINT_PTR)nativeLayouts[i]), mappedOrder + 1,
+                       tag.c_str(), IncludeLayout(nativeLayouts, i));
+            }
+            for (size_t i = 0; i < layouts.size(); ++i)
+                Wh_Log(L"filtered order: position=%u hkl=%016llX", (unsigned)i + 1,
+                       (unsigned long long)(UINT_PTR)layouts[i]);
+            // Alt+Shift / Ctrl+Shift advances through the configured filter
+            // order. Do not infer direction from the distance between two
+            // committed HKLs: after redirecting a filtered-out layout, the
+            // correction itself can look like a reverse/multi-step transition.
+            constexpr int direction = 1;
+            int from = LayoutIndex(layouts, before);
+            int to = LayoutIndex(layouts, hkl);
+            // Windows' candidate is not a reliable indication of the next
+            // filtered layout: duplicate language entries can make the native
+            // hotkey alternate between only two HKLs. Advance from the last
+            // committed layout through the configured filtered order instead.
+            HKL allowed = NextIncludedLayout(layouts, before, direction);
+            Wh_Log(L"language cycle: from-list=%d to-list=%d direction=%d filtered=%d target-list=%d",
+                   from + 1, to + 1, direction, allowed != hkl, LayoutIndex(layouts, allowed) + 1);
+            if (allowed != hkl) {
+                Wh_Log(L"filtered keyboard switch %p -> %p", hkl, allowed);
+                if (g_pendingFilteredHkl != allowed) {
+                    g_pendingFilteredHkl = allowed;
+                    g_pendingFilteredUntil = now + 500;
+                    PostMessageW(input, WM_INPUTLANGCHANGEREQUEST, 0, (LPARAM)allowed);
+                }
+                g_current = allowed;
+                g_previewing = false;
+                RequestShow();
+            } else {
+                g_pendingFilteredHkl = nullptr;
+                if (!windows) {
+                    g_previewing = false;
+                    g_current = hkl;
+                    RequestShow();
+                }
+            }
+        } else if (user && !windows) {
             g_previewing = false;
             g_current = hkl;
             RequestShow();
@@ -1558,12 +1787,26 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_anchorAt = GetTickCount64();
             return 1;
         }
-        case WM_APP_FLYOUT_SEL:
-            OnFlyoutSelection((int)wp);
+        case WM_APP_FLYOUT_SEL: {
+            // Clear before reading: a concurrent newer UIA value either gets
+            // picked up below or schedules another message, never gets lost.
+            g_selMessagePending.store(false, std::memory_order_release);
+            int selected = g_selLatest.load(std::memory_order_acquire);
+            if (selected >= 0) OnFlyoutSelection(selected);
             return 0;
+        }
         case WM_APP_FLYOUT_SHOWN:
             // Windows' switcher just opened (off-screen): read what it has selected and show that.
+            g_selLatest.store(-1, std::memory_order_release);
+            g_selMessagePending.store(false, std::memory_order_release);
             g_flyoutSeenAt = GetTickCount64();
+            // Show the committed language immediately; UIA is used only as a
+            // flyout-presence wake-up and cannot change the displayed language.
+            if (g_lastHkl) {
+                g_current = g_lastHkl;
+                g_previewing = false;
+                RequestShow();
+            }
             if (g_selWake) SetEvent(g_selWake);
             return 0;
         case WM_APP_RELOAD:
